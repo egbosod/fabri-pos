@@ -74,6 +74,18 @@ export async function captureTab(): Promise<HTMLCanvasElement> {
     dismissPrototypeToast();
     document.documentElement.setAttribute('data-capturing', '');
     await new Promise<void>(resolve => setTimeout(resolve, 300));
+    // Tab capture only emits a frame when the page changes, so the video can still hold a
+    // frame from before the controls were hidden. Wait for two fresh frames (with a timeout
+    // fallback for static pages) so the grab below is guaranteed to postdate the hide.
+    const v = video as HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number };
+    if (v.requestVideoFrameCallback) {
+      const nextFrame = () => new Promise<void>(resolve => {
+        const t = setTimeout(resolve, 600);
+        v.requestVideoFrameCallback!(() => { clearTimeout(t); resolve(); });
+      });
+      await nextFrame();
+      await nextFrame();
+    }
     const canvas = document.createElement('canvas');
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
