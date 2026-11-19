@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { MessageSquareText, Loader2 } from 'lucide-react';
+import { Diamond, Loader2 } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog';
 import { useCopyShareLink } from '../hooks/useCopyShareLink';
 import { prototypeToast } from '../utils/prototypeDescriptions';
@@ -95,7 +95,7 @@ export function JiraFeedbackButton() {
           aria-label="Send feedback to Jira"
           aria-describedby="jira-feedback-tooltip"
         >
-          {capturing ? <Loader2 size={14} strokeWidth={3} className="animate-spin" /> : <MessageSquareText size={14} strokeWidth={3} />}
+          {capturing ? <Loader2 size={14} strokeWidth={3} className="animate-spin" /> : <Diamond size={14} strokeWidth={3} />}
         </button>
         <div
           id="jira-feedback-tooltip"
