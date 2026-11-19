@@ -61,18 +61,26 @@ export function jiraFileName(): string {
 /** Capture the current tab as a canvas. Chrome/Edge only (capture picker). Throws if cancelled or unsupported. */
 export async function captureTab(): Promise<HTMLCanvasElement> {
   if (!navigator.mediaDevices?.getDisplayMedia) throw new Error('Screen capture is not supported in this browser');
-  const stream = await navigator.mediaDevices.getDisplayMedia({
-    video: true,
-    preferCurrentTab: true,
-  } as DisplayMediaStreamOptions);
+  // Hide the prototype's own controls (see index.css) BEFORE the picker opens, so even a
+  // stale first video frame is already clean. Restored in the finally below.
+  dismissPrototypeToast();
+  document.documentElement.setAttribute('data-capturing', '');
+  let stream: MediaStream;
+  try {
+    stream = await navigator.mediaDevices.getDisplayMedia({
+      video: true,
+      preferCurrentTab: true,
+    } as DisplayMediaStreamOptions);
+  } catch (e) {
+    document.documentElement.removeAttribute('data-capturing');
+    throw e;
+  }
   try {
     const video = document.createElement('video');
     video.muted = true;
     video.srcObject = stream;
     await video.play();
-    // Hide the prototype's own controls (see index.css), then wait for the picker to close.
-    dismissPrototypeToast();
-    document.documentElement.setAttribute('data-capturing', '');
+    // Let the picker close and the page repaint.
     await new Promise<void>(resolve => setTimeout(resolve, 300));
     // Tab capture only emits a frame when the page changes, so the video can still hold a
     // frame from before the controls were hidden. Wait for two fresh frames (with a timeout
