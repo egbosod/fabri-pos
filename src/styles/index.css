@@ -6,3 +6,6 @@
 @import './globals.css';
 @import './wcag.css';
 @import './brandsync.css';
+
+/* Prototype layer (pills, copy/Jira/settings icons, tooltips) is hidden while a screenshot frame is taken. */
+:root[data-capturing] [data-prototype-chrome] { visibility: hidden !important; }

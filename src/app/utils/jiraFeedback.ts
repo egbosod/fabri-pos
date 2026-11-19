@@ -1,6 +1,7 @@
 // Jira feedback: comment on one or more tickets from inside the prototype.
 // Spec: hawkeye-prototypes docs/prototype-features/04-feedback-jira.md.
 // Prototyping layer only: English, pink, never part of the POS flows.
+import { dismissPrototypeToast } from './prototypeDescriptions';
 
 /** Power Automate trigger URL. Empty = the Jira icon stays hidden. Set VITE_JIRA_WEBHOOK_URL in .env.local (gitignored). */
 export const JIRA_WEBHOOK_URL: string = (import.meta.env.VITE_JIRA_WEBHOOK_URL as string | undefined) ?? '';
@@ -69,14 +70,17 @@ export async function captureTab(): Promise<HTMLCanvasElement> {
     video.muted = true;
     video.srcObject = stream;
     await video.play();
-    // One frame after play so the first picture is not blank.
-    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    // Hide the prototype's own controls (see index.css), then wait for the picker to close.
+    dismissPrototypeToast();
+    document.documentElement.setAttribute('data-capturing', '');
+    await new Promise<void>(resolve => setTimeout(resolve, 300));
     const canvas = document.createElement('canvas');
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;
     canvas.getContext('2d')!.drawImage(video, 0, 0);
     return canvas;
   } finally {
+    document.documentElement.removeAttribute('data-capturing');
     stream.getTracks().forEach(t => t.stop());
   }
 }

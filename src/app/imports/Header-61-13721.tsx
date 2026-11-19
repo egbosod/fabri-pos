@@ -133,7 +133,7 @@ function Frame137({ onClick, isProfileOpen, currentUser }: { onClick: () => void
   return (
     <div className="content-stretch flex gap-[10px] items-center relative shrink-0">
       {showFlowIndicator && (
-        <div className="flex items-center gap-2 relative">
+        <div className="flex items-center gap-2 relative" data-prototype-chrome>
           <div className="relative" ref={flowMenuRef}>
             <button
               type="button"
