@@ -6,6 +6,7 @@ import { ERP_SCENARIOS, lockConceptForFlow, parkingConceptForFlow } from '../uti
 import { useCopyShareLink } from '../hooks/useCopyShareLink';
 import { Copy, Check, Settings } from 'lucide-react';
 import { BasketShoppingIcon } from '../components/BasketShoppingIcon';
+import { JiraFeedbackButton } from '../components/JiraFeedbackButton';
 
 function EgFabriLogoWhite1() {
   return (
@@ -232,6 +233,7 @@ function Frame137({ onClick, isProfileOpen, currentUser }: { onClick: () => void
               Prototype settings stored for receiver
             </div>
           </div>
+          <JiraFeedbackButton />
           {/* Inverse of the copy button (white circle, pink icon) so the two read as different actions. */}
           <button
             type="button"
