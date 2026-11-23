@@ -13,7 +13,7 @@ import type { VipCardData } from '../types/pos';
 import { formatAmount } from '../utils/formatAmount';
 import { posToast } from '../utils/posToast';
 import { EgList, type EgListRow, type EgListSection } from './EgList';
-import { isFlowA, isFlowD } from '../utils/settingsUrl';
+import { isFlowA, isFlowD, referenceOnlyPayment } from '../utils/settingsUrl';
 
 // ─── Interfaces ───────────────────────────────────────────────────────────────
 
@@ -72,7 +72,7 @@ interface Project {
 
 interface CustomerSelectionModalProps {
   onClose: () => void;
-  onConfirm: (customer: Customer | null, project?: Project) => void;
+  onConfirm: (customer: Customer | null, project?: Project, reference?: string) => void;
   isPriceCheckMode?: boolean;
   /** Pre-populated data from a physical card scan (Aspect4) */
   scannedCardData?: ScannedCardData | null;
@@ -110,6 +110,8 @@ interface CustomerSelectionModalProps {
   initialCustomer?: { id: string } | null;
   /** Project already on the sale — reopening the modal starts from it */
   initialProject?: { id: string } | null;
+  /** Prototype A + Nexstep: previously confirmed customer reference */
+  initialReference?: string;
 }
 
 // ─── Mock Data ────────────────────────────────────────────────────────────────
@@ -1026,6 +1028,7 @@ export function CustomerSelectionModal({
   onCardScanPanelChange,
   initialCustomer = null,
   initialProject = null,
+  initialReference = '',
 }: CustomerSelectionModalProps) {
   const { t } = useLanguage();
   const { switchUserFlow, erpScenario, allowCreateProject, allowCreateContactPerson, showExpiredProjectsToggle, scanCustomerCard, customerSearchConcept, brandSyncEnabled } = useSettings();
@@ -1168,7 +1171,7 @@ export function CustomerSelectionModal({
   const modalRect = useAnchorRect(modalRef, customerOpen || projectOpen);
 
   // General fields
-  const [customerReference, setCustomerReference] = useState('');
+  const [customerReference, setCustomerReference] = useState(initialReference);
   const [contactPerson, setContactPerson] = useState('');
   const [requisitionNumber, setRequisitionNumber] = useState('');
 
@@ -1394,7 +1397,18 @@ export function CustomerSelectionModal({
   // Prototype D on AX: Contact person is mandatory. Confirm stays clickable and an orange toast explains what to fix.
   const axContactRequired = isFlowD(switchUserFlow) && erpScenario === 'AX';
 
+  // Prototype A + Nexstep: the customer reference is mandatory and stands in for a customer.
+  const referenceRequired = !isPriceCheckMode && referenceOnlyPayment(switchUserFlow, erpScenario);
+
   const handleConfirm = () => {
+    if (referenceRequired) {
+      if (customerReference.trim() === '') {
+        posToast.error(t('fieldMandatoryToast').replace('{field}', t('customerReferenceRequired').replace(' *', '')));
+        return;
+      }
+      onConfirm(selectedCustomer, selectedProject || undefined, customerReference.trim());
+      return;
+    }
     if (axContactRequired && selectedCustomer && contactPerson.trim() === '') {
       posToast.warning(t('contactPersonMandatoryToast'));
       return;
@@ -1963,7 +1977,7 @@ export function CustomerSelectionModal({
                           <>
                             {/* Kundens referanse */}
                             <div>
-                              <FieldLabel>{t('customerReference')}</FieldLabel>
+                              <FieldLabel>{referenceRequired ? t('customerReferenceRequired') : t('customerReference')}</FieldLabel>
                               <InputBox focused={false}>
                                 <input
                                   style={{ ...baseInputStyle, color: customerReference ? 'var(--foreground)' : 'var(--muted-foreground)' }}
@@ -2777,7 +2791,7 @@ export function CustomerSelectionModal({
               onConfirm={handleConfirm}
               cancelText={t('cancel')}
               confirmText={t('confirm')}
-              confirmDisabled={!selectedCustomer || (!isFlowA(switchUserFlow) && !vipMandatoryFilled)}
+              confirmDisabled={referenceRequired ? false : (!selectedCustomer || (!isFlowA(switchUserFlow) && !vipMandatoryFilled))}
               extraAction={vipCard ? {
                 label: t('removeVipCard'),
                 onClick: handleVipRemoveOrDismiss,

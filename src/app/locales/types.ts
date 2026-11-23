@@ -75,6 +75,7 @@ export interface Translations {
   sendEmail: string;
   salesperson: string;
   saleCompletedToast: string;
+  saleFinishFailed: string;
   saleInProgressTitle: string;
   saleInProgressBody: string;
   deleteSale: string;
@@ -202,6 +203,15 @@ export interface Translations {
   amountForWithdrawal: string;
   startPayment: string;
   paymentOngoing: string;
+  paymentSucceeded: string;
+  paymentStartedToast: string;
+  cardPaymentRejectedTitle: string;
+  cashPaymentRejectedTitle: string;
+  paymentRejectedTitle: string;
+  noRemainingToPay: string;
+  reverseCardPaymentTitle: string;
+  reverseCashPaymentTitle: string;
+  reversePaymentTitle: string;
   cancelPayment: string;
   paymentCompleted: string;
   printReceipt: string;

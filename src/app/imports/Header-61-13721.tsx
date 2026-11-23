@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import svgPaths from "./svg-xmty2pj7q1";
 import { useSettings } from '../contexts/SettingsContext';
 import { useLanguage } from '../contexts/LanguageContext';
-import { ERP_SCENARIOS, lockConceptForFlow, parkingConceptForFlow } from '../utils/settingsUrl';
+import { ERP_SCENARIOS, PAYMENT_CASES, PAYMENT_CASE_LABELS, lockConceptForFlow, parkingConceptForFlow } from '../utils/settingsUrl';
 import { useCopyShareLink } from '../hooks/useCopyShareLink';
 import { Copy, Check, Settings } from 'lucide-react';
 import { BasketShoppingIcon } from '../components/BasketShoppingIcon';
@@ -101,11 +101,13 @@ function UserIcon() {
 }
 
 function Frame137({ onClick, isProfileOpen, currentUser }: { onClick: () => void; isProfileOpen?: boolean; currentUser?: string }) {
-  const { switchUserFlow, setSwitchUserFlow, setPriceCheckLockConcept, setParkingConcept, showFlowIndicator, erpScenario, setErpScenario, openSettingsModal } = useSettings();
+  const { switchUserFlow, setSwitchUserFlow, setPriceCheckLockConcept, setParkingConcept, showFlowIndicator, erpScenario, setErpScenario, paymentCase, setPaymentCase, openSettingsModal } = useSettings();
   const [isFlowMenuOpen, setIsFlowMenuOpen] = useState(false);
   const flowMenuRef = useRef<HTMLDivElement>(null);
   const [isErpMenuOpen, setIsErpMenuOpen] = useState(false);
   const erpMenuRef = useRef<HTMLDivElement>(null);
+  const [isCaseMenuOpen, setIsCaseMenuOpen] = useState(false);
+  const caseMenuRef = useRef<HTMLDivElement>(null);
   const { copyStatus, copyShareLink } = useCopyShareLink();
 
   // The ERP menu stays open until the user picks a scenario, toggles it, or
@@ -129,6 +131,15 @@ function Frame137({ onClick, isProfileOpen, currentUser }: { onClick: () => void
     document.addEventListener('mousedown', closeOnOutsidePress, true);
     return () => document.removeEventListener('mousedown', closeOnOutsidePress, true);
   }, [isErpMenuOpen]);
+
+  useEffect(() => {
+    if (!isCaseMenuOpen) return;
+    const closeOnOutsidePress = (e: MouseEvent) => {
+      if (!caseMenuRef.current?.contains(e.target as Node)) setIsCaseMenuOpen(false);
+    };
+    document.addEventListener('mousedown', closeOnOutsidePress, true);
+    return () => document.removeEventListener('mousedown', closeOnOutsidePress, true);
+  }, [isCaseMenuOpen]);
 
   return (
     <div className="content-stretch flex gap-[10px] items-center relative shrink-0">
@@ -208,6 +219,45 @@ function Frame137({ onClick, isProfileOpen, currentUser }: { onClick: () => void
                     }`}
                   >
                     {scenario}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="relative" ref={caseMenuRef}>
+            <button
+              type="button"
+              onClick={() => setIsCaseMenuOpen(v => !v)}
+              className="bg-[#FF00FF] text-white text-[11px] font-semibold font-['Montserrat'] px-2 py-0.5 rounded-full flex items-center gap-1 cursor-pointer hover:opacity-80 transition-opacity"
+              aria-haspopup="listbox"
+              aria-expanded={isCaseMenuOpen}
+              aria-label="Payment case"
+            >
+              Payment case: {paymentCase}
+              <ChevronDown2 isOpen={isCaseMenuOpen} />
+            </button>
+            {isCaseMenuOpen && (
+              <div
+                role="listbox"
+                className="absolute left-0 top-[calc(100%+6px)] z-[9999] bg-white rounded-[8px] shadow-lg p-2 flex flex-col gap-1.5 w-[240px]"
+              >
+                {PAYMENT_CASES.map(c => (
+                  <button
+                    key={c}
+                    type="button"
+                    role="option"
+                    aria-selected={c === paymentCase}
+                    onClick={() => {
+                      setPaymentCase(c);
+                      setIsCaseMenuOpen(false);
+                    }}
+                    className={`text-left text-[11px] font-semibold font-['Montserrat'] px-2 py-1 rounded-full cursor-pointer transition-colors ${
+                      c === paymentCase
+                        ? 'bg-[#FF00FF] text-white'
+                        : 'bg-[#f2f2f2] text-[#22222c] hover:bg-[#e5e5e5]'
+                    }`}
+                  >
+                    {PAYMENT_CASE_LABELS[c]}
                   </button>
                 ))}
               </div>
@@ -427,28 +477,28 @@ function CloseButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-function Text({ paymentTitle }: { paymentTitle?: string }) {
+function Text({ paymentTitle, light }: { paymentTitle?: string; light?: boolean }) {
   const { t } = useLanguage();
   return (
     <div className="box-border content-stretch flex gap-[8px] h-[48px] items-center px-[9px] py-[6px] relative rounded-[5px] shrink-0" data-name="Text">
-      <p className="font-['Montserrat',sans-serif] font-semibold leading-[1.2] relative shrink-0 text-[17px] text-nowrap text-white whitespace-pre">{paymentTitle || t('priceCheckMode')}</p>
+      <p className="font-['Montserrat',sans-serif] font-semibold leading-[1.2] relative shrink-0 text-[17px] text-nowrap whitespace-pre" style={{ color: light ? 'var(--color-foreground)' : '#fff' }}>{paymentTitle || t('priceCheckMode')}</p>
     </div>
   );
 }
 
-function CloseButtonAndText({ onClose, paymentTitle }: { onClose: () => void; paymentTitle?: string }) {
+function CloseButtonAndText({ onClose, paymentTitle, light }: { onClose: () => void; paymentTitle?: string; light?: boolean }) {
   return (
     <div className="absolute content-stretch flex items-start left-[12px] top-[10px]" data-name="Close button and Text">
       <CloseButton onClick={onClose} />
-      <Text paymentTitle={paymentTitle} />
+      <Text paymentTitle={paymentTitle} light={light} />
     </div>
   );
 }
 
-function Frame({ onClose, paymentTitle }: { onClose: () => void; paymentTitle?: string }) {
+function Frame({ onClose, paymentTitle, light }: { onClose: () => void; paymentTitle?: string; light?: boolean }) {
   return (
-    <div className="bg-[#282832] h-[68px] overflow-clip relative shadow-[2px_2px_4px_0px_rgba(126,126,126,0.06),3px_10px_15px_0px_rgba(126,126,126,0.06)] shrink-0 w-full" data-name="Frame">
-      <CloseButtonAndText onClose={onClose} paymentTitle={paymentTitle} />
+    <div className={`${light ? 'bg-white border-b border-[var(--color-border)]' : 'bg-[#282832]'} h-[68px] overflow-clip relative shadow-[2px_2px_4px_0px_rgba(126,126,126,0.06),3px_10px_15px_0px_rgba(126,126,126,0.06)] shrink-0 w-full`} data-name="Frame">
+      <CloseButtonAndText onClose={onClose} paymentTitle={paymentTitle} light={light} />
     </div>
   );
 }
@@ -474,7 +524,7 @@ export default function Header1({ hideParking, onMenuClick, isMenuOpen, onProfil
       )}
       {isPaymentMode && (
         <div className="content-stretch flex flex-col gap-[10px] items-start relative shrink-0 w-full" data-name="Payment mode">
-          <Frame onClose={() => onPaymentClose?.()} paymentTitle={paymentTitle} />
+          <Frame onClose={() => onPaymentClose?.()} paymentTitle={paymentTitle} light />
         </div>
       )}
     </div>

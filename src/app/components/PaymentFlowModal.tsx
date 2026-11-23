@@ -1,11 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useLanguage } from '../contexts/LanguageContext';
-import { X, RotateCcw } from 'lucide-react';
+import { useSettings } from '../contexts/SettingsContext';
+import { X, RotateCcw, Check, CircleX, CircleAlert, CircleCheck, Undo2, Printer, MoreVertical, CreditCard } from 'lucide-react';
+import { posToast } from '../utils/posToast';
+import { playCashDrawerSound } from '../utils/cashDrawerSound';
 import svgPaths from "../imports/svg-cdeaem494j";
 import { imgGroup } from "../imports/svg-95rba";
 import Header from '../imports/Header-61-13721';
 import svgPathsPayment from "../imports/svg-ll2p1tnd4y";
-import svgPathsSpinner from "../imports/svg-k33k9dvofh";
 import { PaymentCompletedModal } from './PaymentCompletedModal';
 import { OrderDiscountModal } from './OrderDiscountModal';
 import type { VipCardData } from '../types/pos';
@@ -17,6 +19,13 @@ interface PaymentEntry {
   method: PaymentMethod;
   amount: number;
   methodLabel: string;
+  reversed?: boolean;
+  /** Reversal in progress (payment cases): still counted as paid until it lands as reversed. */
+  reversing?: boolean;
+  /** Missing = succeeded. Cash succeeds at once; card/Vipps/Klarna go through the terminal. */
+  status?: 'processing' | 'success' | 'failed';
+  /** Terminal reference shown under the method name */
+  reference?: string;
 }
 
 interface PaymentFlowModalProps {
@@ -35,18 +44,43 @@ interface PaymentFlowModalProps {
   vipCard?: VipCardData | null;
 }
 
+/** Undo icon from the live POS Reverse button (eg-icon "undo", viewBox 0 0 11 12). */
+function UndoIcon({ size = 18 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 11 12" fill="none" preserveAspectRatio="xMidYMid meet" focusable="false" aria-hidden="true">
+      <path d="M0.34375 0.842834V4.28033H3.78125" stroke="currentColor" strokeWidth="0.6875" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M5.49994 11.1553C6.44537 11.1559 7.37276 10.8965 8.18071 10.4055C8.98866 9.91453 9.64606 9.21086 10.081 8.37143C10.516 7.53201 10.7119 6.58915 10.6471 5.64593C10.5824 4.70272 10.2595 3.79546 9.7139 3.02336C9.16828 2.25126 8.42087 1.64403 7.55341 1.26806C6.68594 0.8921 5.73181 0.761875 4.79532 0.891626C3.85883 1.02138 2.97604 1.40611 2.24347 2.00376C1.5109 2.60141 0.956747 3.38897 0.641602 4.28034" stroke="currentColor" strokeWidth="0.6875" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** Fixed-width flex column in the payment cases; a plain fragment otherwise (Default layout untouched). */
+function Slot({ on, className, children }: { on: boolean; className: string; children: React.ReactNode }) {
+  return on ? <div className={`flex items-center shrink-0 ${className}`}>{children}</div> : <>{children}</>;
+}
+
 export function PaymentFlowModal({ isOpen, onClose, totalAmount, onPaymentComplete, onMenuClick, isMenuOpen, onProfileClick, isProfileOpen, currentUser, vipBlocked = false, vipCard = null }: PaymentFlowModalProps) {
   const { t } = useLanguage();
+  const { paymentCase } = useSettings();
+  // Payment cases (prototype scenarios): cash also goes through a processing state, shown inline on the
+  // payment row with spinner + Cancel, a start toast and the cash-drawer sound. Default is unchanged.
+  const inCase = paymentCase !== 'Default';
   const [selectedMethod, setSelectedMethod] = useState<PaymentMethod>('card');
   const [inputAmount, setInputAmount] = useState('');
   const [payments, setPayments] = useState<PaymentEntry[]>([]);
   const [extraCashWithdrawal, setExtraCashWithdrawal] = useState(false);
   const [isPaymentCompleted, setIsPaymentCompleted] = useState(false);
-  const [isProcessingPayment, setIsProcessingPayment] = useState(false);
   const [isDiscountModalOpen, setIsDiscountModalOpen] = useState(false);
   const [selectedPaymentId, setSelectedPaymentId] = useState<string | null>(null);
+  const [reverseTargetId, setReverseTargetId] = useState<string | null>(null);
 
-  const remainingAmount = totalAmount - payments.reduce((sum, p) => sum + p.amount, 0);
+  const remainingAmount = totalAmount - payments.filter(p => !p.reversed && (p.status ?? 'success') === 'success').reduce((sum, p) => sum + p.amount, 0);
+
+  const hasProcessing = payments.some(p => p.status === 'processing' || p.reversing);
+  const hasFailed = payments.some(p => p.status === 'failed');
+  const hasCashPaid = payments.some(p => p.method === 'cash' && !p.reversed && (p.status ?? 'success') === 'success');
+  const canComplete = remainingAmount <= 0 && !hasProcessing && !hasFailed && !vipBlocked && payments.some(p => !p.reversed);
+  const cardAttempts = useRef(0);
 
   // A VIP card forces the sale to complete as a delivery/packing note
   // (docs/vip-card-spec.md). Disallowed tenders are hidden outright rather
@@ -61,31 +95,43 @@ export function PaymentFlowModal({ isOpen, onClose, totalAmount, onPaymentComple
         // Card active: no cash/card/vipps/klarna tender — completes as a
         // delivery note for the full amount instead.
         setSelectedMethod('deliveryNote');
-        setPayments([{ id: 'delivery-note', method: 'deliveryNote', amount: totalAmount, methodLabel: t('deliveryNoteTender') }]);
+        setPayments([{ id: 'delivery-note', method: 'deliveryNote', amount: totalAmount, methodLabel: t('deliveryNoteTender'), status: 'success' }]);
         setInputAmount('');
       } else {
-        setSelectedMethod('card');
-        setInputAmount(Math.round(remainingAmount).toString());
+        if (paymentCase === 'PAY-CASH-02') {
+          // Partial cash: stage the cash tab with less than the remaining amount.
+          setSelectedMethod('cash');
+          setInputAmount(Math.max(1, Math.round(totalAmount * 0.4)).toString());
+        } else {
+          setSelectedMethod('card');
+          setInputAmount(Math.round(remainingAmount).toString());
+        }
         setPayments([]);
       }
       setExtraCashWithdrawal(false);
       setIsPaymentCompleted(false);
-      setIsProcessingPayment(false);
+      setReverseTargetId(null);
+      cardAttempts.current = 0;
     }
-  }, [isOpen, deliveryNoteOnly]);
+  }, [isOpen, deliveryNoteOnly, paymentCase]);
 
   useEffect(() => {
     // Update input amount when remaining amount changes
     if (remainingAmount > 0 && !inputAmount) {
       setInputAmount(Math.round(remainingAmount).toString());
     }
-  }, [remainingAmount]);
+  }, [remainingAmount, payments.length]);
 
   // Add keyboard event listener
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       // Only handle keyboard input when modal is open
       if (!isOpen) return;
+      // The reverse confirmation owns the keyboard while it is open.
+      if (reverseTargetId) {
+        if (event.key === 'Escape') { event.preventDefault(); setReverseTargetId(null); }
+        return;
+      }
 
       // Handle number keys (0-9)
       if (event.key >= '0' && event.key <= '9') {
@@ -116,13 +162,16 @@ export function PaymentFlowModal({ isOpen, onClose, totalAmount, onPaymentComple
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen, inputAmount, selectedMethod]);
+  }, [isOpen, inputAmount, selectedMethod, reverseTargetId]);
 
   if (!isOpen) return null;
 
   const formatCurrency = (amount: number) => {
-    return Math.round(amount).toLocaleString('no-NO');
+    return (Math.round(amount) || 0).toLocaleString('no-NO');
   };
+  // Payment cases: amounts with two decimals, as in the live POS (5 290,00).
+  const formatDecimals = (amount: number) =>
+    (Math.round(amount * 100) / 100 || 0).toLocaleString('no-NO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   const getPaymentMethodLabel = (method: PaymentMethod): string => {
     switch (method) {
@@ -166,47 +215,91 @@ export function PaymentFlowModal({ isOpen, onClose, totalAmount, onPaymentComple
     setInputAmount((currentAmount + amount).toString());
   };
 
+  /** Simulated terminal round trip. Every third card/Vipps/Klarna attempt fails, to show the failure state. */
+  const runTerminal = (id: string) => {
+    window.setTimeout(() => {
+      cardAttempts.current += 1;
+      const failed = cardAttempts.current % 3 === 0;
+      setPayments(prev => prev.map(p => p.id === id && p.status === 'processing' ? { ...p, status: failed ? 'failed' : 'success' } : p));
+    }, 2500);
+  };
+
   const handleStartPayment = () => {
-    if (!selectedMethod) return;
-    
+    if (!selectedMethod || hasProcessing) return;
+
+    // Payment cases: nothing left to pay, so another payment on the same amount is rejected, not started.
+    if (inCase && remainingAmount <= 0 && payments.some(p => !p.reversed && (p.status ?? 'success') === 'success')) {
+      const title = selectedMethod === 'card' ? t('cardPaymentRejectedTitle') : selectedMethod === 'cash' ? t('cashPaymentRejectedTitle') : t('paymentRejectedTitle');
+      posToast.infoTitled(title, t('noRemainingToPay'));
+      return;
+    }
+
     const amount = parseInt(inputAmount) || 0;
     if (amount <= 0) return;
 
+    const id = Date.now().toString();
+    const viaTerminal = selectedMethod !== 'cash';
+    const processing = viaTerminal || inCase;
     const newPayment: PaymentEntry = {
-      id: Date.now().toString(),
+      id,
       method: selectedMethod,
       amount,
-      methodLabel: getPaymentMethodLabel(selectedMethod)
+      methodLabel: getPaymentMethodLabel(selectedMethod),
+      status: processing ? 'processing' : 'success',
+      reference: viaTerminal ? `BANKAXEPT - DUMMY-BO2-${id}` : undefined,
     };
 
-    const newPayments = [...payments, newPayment];
-    setPayments(newPayments);
+    setPayments(prev => [...prev, newPayment]);
     setInputAmount('');
-    
-    const newRemaining = totalAmount - newPayments.reduce((sum, p) => sum + p.amount, 0);
-    
-    // Just set the remaining amount in the input, don't trigger payment completion
-    if (newRemaining > 0) {
-      setInputAmount(Math.round(newRemaining).toString());
+    if (inCase) posToast.success(t('paymentStartedToast'));
+    if (viaTerminal) {
+      runTerminal(id);
+    } else if (processing) {
+      // Cash in a payment case: short processing state, then it lands (cancel is possible meanwhile).
+      window.setTimeout(() => {
+        setPayments(prev => prev.map(p => p.id === id && p.status === 'processing' ? { ...p, status: 'success' } : p));
+      }, 2000);
     }
   };
 
-  const handleUndoPayment = (paymentId: string) => {
+  const handleCancelPayment = (paymentId: string) => {
     setPayments(prev => prev.filter(p => p.id !== paymentId));
   };
 
-  const handleConfirmPayment = async () => {
-    // A blocked VIP card must be removed — or, in Prototype C, acknowledged —
-    // in the customer modal before the sale can be finalized.
-    if (vipBlocked) return;
-    if (remainingAmount > 0) return;
-    
-    setIsProcessingPayment(true);
-    
-    // Simulate payment processing (2 seconds)
-    await new Promise(resolve => setTimeout(resolve, 2000));
-    
-    setIsProcessingPayment(false);
+  const handleRetryPayment = (paymentId: string) => {
+    setPayments(prev => prev.map(p => p.id === paymentId ? { ...p, status: 'processing' } : p));
+    runTerminal(paymentId);
+  };
+
+  // Reverse: keeps the row, flags it reversed and restores the remaining amount.
+  // Prototype-only — the order view is untouched.
+  const handleReversePayment = (paymentId: string) => {
+    setPayments(prev => prev.map(p => p.id === paymentId ? { ...p, reversed: true } : p));
+  };
+
+  // Payment cases: confirm in a modal, then the payment shows a reversing state (spinner) before it lands as reversed.
+  const handleConfirmReverse = () => {
+    const id = reverseTargetId;
+    if (!id) return;
+    setReverseTargetId(null);
+    setPayments(prev => prev.map(p => p.id === id ? { ...p, reversing: true } : p));
+    window.setTimeout(() => {
+      setPayments(prev => prev.map(p => p.id === id && p.reversing ? { ...p, reversing: false, reversed: true } : p));
+    }, 2000);
+  };
+
+  const handleConfirmPayment = () => {
+    if (!canComplete) return;
+    // PAY-FINISH-07: finishing always fails. Error toast, cashier stays on the payment page with Complete
+    // still available, no retry-specific UI (as in the spec). Simulates the failure; does not resolve it.
+    if (paymentCase === 'PAY-FINISH-07') {
+      posToast.error(t('saleFinishFailed'));
+      return;
+    }
+    finalizeSale();
+  };
+
+  const finalizeSale = () => {
     setIsPaymentCompleted(true);
   };
 
@@ -283,20 +376,22 @@ export function PaymentFlowModal({ isOpen, onClose, totalAmount, onPaymentComple
               {/* Card */}
               <button
                 onClick={() => setSelectedMethod('card')}
-                className="flex flex-col items-center justify-center pb-[10px] pt-[20px] px-[20px] h-[110px] w-[120px] rounded-[var(--radius)] transition-all"
+                className="flex flex-col items-center justify-center pb-[14px] pt-[14px] px-[20px] gap-[12px] h-[110px] w-[120px] rounded-[var(--radius)] transition-all"
                 style={{
                   backgroundColor: selectedMethod === 'card' ? 'var(--color-primary)' : 'var(--color-card)',
                   border: selectedMethod === 'card' ? '1.74px solid var(--color-primary)' : '1.74px solid var(--color-border)'
                 }}
               >
-                <div className="mb-[-7px] relative shrink-0 size-[48px]">
+                <div className="relative shrink-0 size-[48px]">
                   {selectedMethod === 'card' ? (
                     <svg className="block size-full" fill="none" preserveAspectRatio="none" viewBox="0 0 48 48">
                       <rect fill="var(--color-primary)" height="48" rx="10" width="48" />
                       <path d={svgPaths.pba52600} stroke="white" strokeLinecap="round" strokeLinejoin="round" strokeWidth="4" />
                     </svg>
                   ) : (
-                    <div className="w-full h-full" />
+                    <div className="w-full h-full flex items-center justify-center">
+                      <CreditCard size={42} strokeWidth={1.75} style={{ color: 'var(--color-secondary-foreground)' }} />
+                    </div>
                   )}
                 </div>
                 <p style={{ 
@@ -310,7 +405,7 @@ export function PaymentFlowModal({ isOpen, onClose, totalAmount, onPaymentComple
               {/* Cash */}
               <button
                 onClick={() => setSelectedMethod('cash')}
-                className="flex flex-col items-center justify-center pb-[10px] pt-[20px] px-[20px] h-[110px] w-[120px] rounded-[var(--radius)] transition-all"
+                className="flex flex-col items-center justify-center pb-[14px] pt-[14px] px-[20px] gap-[12px] h-[110px] w-[120px] rounded-[var(--radius)] transition-all"
                 style={{
                   backgroundColor: selectedMethod === 'cash' ? 'var(--color-primary)' : 'var(--color-card)',
                   border: selectedMethod === 'cash' ? '1.74px solid var(--color-primary)' : '1.74px solid var(--color-border)'
@@ -359,7 +454,7 @@ export function PaymentFlowModal({ isOpen, onClose, totalAmount, onPaymentComple
               {/* Vipps */}
               <button
                 onClick={() => setSelectedMethod('vipps')}
-                className="flex flex-col items-center justify-center pb-[10px] pt-[20px] px-[25px] h-[110px] w-[120px] rounded-[var(--radius)] transition-all"
+                className="flex flex-col items-center justify-center pb-[14px] pt-[14px] px-[25px] gap-[12px] h-[110px] w-[120px] rounded-[var(--radius)] transition-all"
                 style={{
                   backgroundColor: selectedMethod === 'vipps' ? 'var(--color-primary)' : 'var(--color-card)',
                   border: selectedMethod === 'vipps' ? '1.74px solid var(--color-primary)' : '1.471px solid var(--color-border)'
@@ -382,7 +477,7 @@ export function PaymentFlowModal({ isOpen, onClose, totalAmount, onPaymentComple
               {/* Klarna */}
               <button
                 onClick={() => setSelectedMethod('klarna')}
-                className="flex flex-col items-center justify-center pb-[10px] pt-[20px] px-[25px] h-[110px] w-[120px] rounded-[var(--radius)] transition-all"
+                className="flex flex-col items-center justify-center pb-[14px] pt-[14px] px-[25px] gap-[12px] h-[110px] w-[120px] rounded-[var(--radius)] transition-all"
                 style={{
                   backgroundColor: selectedMethod === 'klarna' ? 'var(--color-primary)' : 'var(--color-card)',
                   border: selectedMethod === 'klarna' ? '1.74px solid var(--color-primary)' : '1.471px solid var(--color-border)'
@@ -489,137 +584,55 @@ export function PaymentFlowModal({ isOpen, onClose, totalAmount, onPaymentComple
             >
               <h4 className="mb-[10px]" style={{ letterSpacing: '0.5px' }}>{getAmountLabel()}</h4>
 
-              {/* Input field */}
-              <div 
-                className="bg-card flex gap-[10px] h-[48px] items-center px-[14px] py-[8px] rounded-[var(--radius)] mb-[30px] max-w-[388px]"
-                style={{ border: '2px solid var(--color-ring)' }}
-              >
-                <div className="flex-1 flex items-center">
-                  <span style={{ 
-                    fontWeight: 'var(--font-weight-semibold)',
-                    color: 'var(--color-secondary-foreground)'
-                  }}>
-                    {inputAmount || '0'}
-                  </span>
-                  <div className="ml-[2px] w-[1px] h-[15px] bg-primary animate-pulse" />
+              {/* Input + Start payment on one row, numpad and quick amounts share rows below */}
+              <div className="grid gap-x-[14px] gap-y-[14px]" style={{ gridTemplateColumns: 'repeat(3, 120px) 160px' }}>
+                <div
+                  className="bg-card flex gap-[10px] h-[48px] items-center px-[14px] py-[8px] rounded-[var(--radius)]"
+                  style={{ gridColumn: '1 / span 3', border: '2px solid var(--color-ring)' }}
+                >
+                  <div className="flex-1 flex items-center">
+                    <span style={{ fontWeight: 'var(--font-weight-semibold)', color: 'var(--color-secondary-foreground)' }}>
+                      {inputAmount || '0'}
+                    </span>
+                    <div className="ml-[2px] w-[1px] h-[15px] bg-primary animate-pulse" />
+                  </div>
+                  <span style={{ fontSize: 'var(--text-sm)', fontWeight: 'var(--font-weight-semibold)', color: 'var(--color-muted-foreground)' }}>KR</span>
                 </div>
-                <div className="relative shrink-0 size-[14px] opacity-50">
-                  <svg className="block size-full" fill="none" preserveAspectRatio="none" viewBox="0 0 14 14">
-                    <path d={svgPaths.p1279c700} fill="var(--color-foreground)" />
-                    <path d={svgPaths.p2d62f180} fill="var(--color-foreground)" />
-                  </svg>
-                </div>
-              </div>
+                <button
+                  onClick={handleStartPayment}
+                  disabled={!inputAmount || parseInt(inputAmount) <= 0}
+                  className="bg-primary text-primary-foreground h-[48px] px-[20px] rounded-[var(--radius)] hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
+                  style={{ fontWeight: 'var(--font-weight-semibold)' }}
+                >
+                  {t('startPayment')}
+                </button>
 
-              {/* Numpad and quick buttons */}
-              <div className="flex gap-[20px]">
-                {/* Numpad buttons */}
-                <div className="flex flex-col gap-[14px]">
-                  <div className="flex gap-[14px]">
-                    {['1', '2', '3'].map(num => (
+                {['1','2','3','4','5','6','7','8','9','C','0','backspace'].map((key, i) => (
+                  <React.Fragment key={key}>
+                    <button
+                      onClick={() => handleNumpadClick(key)}
+                      className="bg-card h-[48px] rounded-[var(--radius)] hover:bg-muted transition-colors flex items-center justify-center"
+                      style={{ border: '1px solid var(--color-border)', fontWeight: 'var(--font-weight-semibold)', gridColumn: (i % 3) + 1 }}
+                    >
+                      {key === 'backspace' ? (
+                        <svg className="h-[14.4px] w-[18px]" fill="none" preserveAspectRatio="none" viewBox="0 0 19.0909 15.4911">
+                          <path d={svgPaths.p36765300} stroke="var(--color-foreground)" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.09085" />
+                          <path d={svgPaths.p3374740} stroke="var(--color-foreground)" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.09085" />
+                          <path d={svgPaths.p17633100} stroke="var(--color-foreground)" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.09085" />
+                        </svg>
+                      ) : key}
+                    </button>
+                    {i % 3 === 2 && (
                       <button
-                        key={num}
-                        onClick={() => handleNumpadClick(num)}
-                        className="bg-card h-[48px] w-[120px] rounded-[var(--radius)] hover:bg-muted transition-colors"
-                        style={{ 
-                          border: '1px solid var(--color-border)',
-                          fontWeight: 'var(--font-weight-semibold)'
-                        }}
+                        onClick={() => handleQuickAmount([100, 200, 500, 1000][(i - 2) / 3])}
+                        className="bg-card h-[48px] rounded-[var(--radius)] hover:bg-muted transition-colors"
+                        style={{ border: '1px solid var(--color-border)', fontWeight: 'var(--font-weight-semibold)', gridColumn: 4 }}
                       >
-                        {num}
+                        + {[100, 200, 500, 1000][(i - 2) / 3]} ,-
                       </button>
-                    ))}
-                  </div>
-                  <div className="flex gap-[14px]">
-                    {['4', '5', '6'].map(num => (
-                      <button
-                        key={num}
-                        onClick={() => handleNumpadClick(num)}
-                        className="bg-card h-[48px] w-[120px] rounded-[var(--radius)] hover:bg-muted transition-colors"
-                        style={{ 
-                          border: '1px solid var(--color-border)',
-                          fontWeight: 'var(--font-weight-semibold)'
-                        }}
-                      >
-                        {num}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="flex gap-[14px]">
-                    {['7', '8', '9'].map(num => (
-                      <button
-                        key={num}
-                        onClick={() => handleNumpadClick(num)}
-                        className="bg-card h-[48px] w-[120px] rounded-[var(--radius)] hover:bg-muted transition-colors"
-                        style={{ 
-                          border: '1px solid var(--color-border)',
-                          fontWeight: 'var(--font-weight-semibold)'
-                        }}
-                      >
-                        {num}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="flex gap-[14px]">
-                    <button
-                      onClick={() => handleNumpadClick('C')}
-                      className="bg-card h-[48px] w-[120px] rounded-[var(--radius)] hover:bg-muted transition-colors"
-                      style={{ 
-                        border: '1px solid var(--color-border)',
-                        fontWeight: 'var(--font-weight-semibold)'
-                      }}
-                    >
-                      C
-                    </button>
-                    <button
-                      onClick={() => handleNumpadClick('0')}
-                      className="bg-card h-[48px] w-[120px] rounded-[var(--radius)] hover:bg-muted transition-colors"
-                      style={{ 
-                        border: '1px solid var(--color-border)',
-                        fontWeight: 'var(--font-weight-semibold)'
-                      }}
-                    >
-                      0
-                    </button>
-                    <button
-                      onClick={() => handleNumpadClick('backspace')}
-                      className="bg-card h-[48px] w-[120px] rounded-[var(--radius)] hover:bg-muted transition-colors flex items-center justify-center"
-                      style={{ border: '1px solid var(--color-border)' }}
-                    >
-                      <svg className="h-[14.4px] w-[18px]" fill="none" preserveAspectRatio="none" viewBox="0 0 19.0909 15.4911">
-                        <path d={svgPaths.p36765300} stroke="var(--color-foreground)" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.09085" />
-                        <path d={svgPaths.p3374740} stroke="var(--color-foreground)" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.09085" />
-                        <path d={svgPaths.p17633100} stroke="var(--color-foreground)" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.09085" />
-                      </svg>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Quick amount buttons and Start payment */}
-                <div className="flex flex-col gap-[12px]">
-                  <button
-                    onClick={handleStartPayment}
-                    disabled={!inputAmount || parseInt(inputAmount) <= 0}
-                    className="bg-primary text-primary-foreground h-[48px] px-[20px] rounded-[var(--radius)] hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
-                    style={{ fontWeight: 'var(--font-weight-semibold)', minWidth: '160px' }}
-                  >
-                    {t('startPayment')}
-                  </button>
-                  {[100, 200, 500, 1000].map(amount => (
-                    <button
-                      key={amount}
-                      onClick={() => handleQuickAmount(amount)}
-                      className="bg-card h-[48px] px-[20px] rounded-[var(--radius)] hover:bg-muted transition-colors"
-                      style={{ 
-                        border: '1px solid var(--color-border)',
-                        fontWeight: 'var(--font-weight-semibold)',
-                        minWidth: '160px'
-                      }}
-                    >
-                      + {amount} ,-
-                    </button>
-                  ))}
-                </div>
+                    )}
+                  </React.Fragment>
+                ))}
               </div>
             </div>
             )}
@@ -628,7 +641,7 @@ export function PaymentFlowModal({ isOpen, onClose, totalAmount, onPaymentComple
 
         {/* Right sidebar */}
         <div 
-          className="w-[326px] shrink-0 p-[20px] border-l overflow-y-auto"
+          className="w-[484px] shrink-0 p-[20px] border-l overflow-y-auto"
           style={{ 
             backgroundColor: 'var(--color-background)',
             borderColor: 'var(--color-border)'
@@ -639,10 +652,10 @@ export function PaymentFlowModal({ isOpen, onClose, totalAmount, onPaymentComple
             style={{ boxShadow: 'var(--elevation-sm)' }}
           >
             {/* Top section: Total and Remaining */}
-            <div className="flex items-start justify-between mb-[5px] w-full">
+            <div className={inCase ? 'grid grid-cols-[auto_1fr] gap-x-[16px] items-start mb-[15px] w-full' : 'flex items-start justify-between mb-[5px] w-full'}>
               <div className="flex flex-col items-start">
-                <p style={{ 
-                  fontSize: 'var(--text-base)',
+                <p className="whitespace-nowrap" style={{ 
+                  fontSize: inCase ? '16px' : 'var(--text-base)',
                   fontWeight: 'var(--font-weight-semibold)',
                   color: 'var(--color-secondary-foreground)'
                 }}>
@@ -652,10 +665,17 @@ export function PaymentFlowModal({ isOpen, onClose, totalAmount, onPaymentComple
                   <span style={{ fontSize: '30px' }}>{formatCurrency(totalAmount)}</span>
                   <span style={{ fontSize: 'var(--text-2xl)' }}>,-</span>
                 </div>
+                {inCase && (
+                  <div className="flex flex-col whitespace-nowrap gap-[3px] mt-[12px]" style={{ fontSize: 'var(--text-sm)', color: 'var(--color-muted-foreground)' }}>
+                    <p>({formatDecimals(totalAmount)})</p>
+                    {/* 25% VAT included in the gross amount */}
+                    <p>{t('includeVat')}: {formatDecimals(totalAmount * 0.2)}</p>
+                  </div>
+                )}
               </div>
-              <div className="flex flex-col items-end">
-                <p style={{ 
-                  fontSize: 'var(--text-base)',
+              <div className={`flex flex-col ${inCase ? 'items-start' : 'items-end'}`}>
+                <p className="whitespace-nowrap" style={{ 
+                  fontSize: inCase ? '16px' : 'var(--text-base)',
                   fontWeight: 'var(--font-weight-semibold)',
                   color: 'var(--color-muted-foreground)'
                 }}>
@@ -668,126 +688,187 @@ export function PaymentFlowModal({ isOpen, onClose, totalAmount, onPaymentComple
                   <span style={{ fontSize: '30px' }}>{formatCurrency(remainingAmount)}</span>
                   <span style={{ fontSize: 'var(--text-2xl)' }}>,-</span>
                 </div>
-              </div>
-            </div>
-
-            {/* Bottom section with VAT and payments */}
-            <div className="flex flex-col items-start relative">
-              <div className="flex flex-col gap-[20px] items-start justify-center relative">
-                {/* VAT breakdown */}
-                <div className="flex flex-col gap-[3px]" style={{ 
-                  fontSize: 'var(--text-sm)',
-                  color: 'var(--color-muted-foreground)'
-                }}>
-                  <p>({formatCurrency(totalAmount - vatAmount)})</p>
-                  <p>{t('includeVat')}: {formatCurrency(vatAmount)}</p>
-                </div>
-
-                {/* Payment entries */}
-                {payments.map(payment => (
-                  <div key={payment.id} className="h-[48px] relative w-[255.625px]">
-                    {/* Payment method label */}
-                    <p 
-                      className="absolute left-0 top-[14px]"
-                      style={{ fontSize: 'var(--text-base)' }}
-                    >
-                      {payment.methodLabel}:
-                    </p>
-                    
-                    {/* Amount */}
-                    <div 
-                      className="absolute flex gap-[3px] items-center left-[90px] top-[14px] w-[38px]"
-                      style={{ fontSize: 'var(--text-base)' }}
-                    >
-                      <p>{formatCurrency(payment.amount)}</p>
-                      <p>,-</p>
-                    </div>
-                    
-                    {/* Undo button — the locked delivery note cannot be undone or
-                        discounted: it is the only tender the card allows */}
-                    {payment.id !== 'delivery-note' && (
-                    <div className="absolute flex gap-[6px] h-[48px] items-center justify-center left-[131px] px-[10px] py-0 top-0">
-                      <button
-                        onClick={() => handleUndoPayment(payment.id)}
-                        className="flex gap-[6px] items-center justify-center hover:opacity-80 transition-opacity"
-                      >
-                        <div className="relative shrink-0 size-[12px]">
-                          <svg className="block size-full" fill="none" preserveAspectRatio="none" viewBox="0 0 12 12">
-                            <g clipPath="url(#clip0_payment_undo)" id="Undo">
-                              <path d={svgPathsPayment.p221a1900} stroke="var(--color-primary)" strokeLinecap="round" strokeLinejoin="round" strokeWidth="0.75" />
-                              <path d={svgPathsPayment.p7b263c0} stroke="var(--color-primary)" strokeLinecap="round" strokeLinejoin="round" strokeWidth="0.75" />
-                            </g>
-                            <defs>
-                              <clipPath id="clip0_payment_undo">
-                                <rect fill="white" height="12" width="12" />
-                              </clipPath>
-                            </defs>
-                          </svg>
-                        </div>
-                        <p style={{ 
-                          fontSize: 'var(--text-sm)',
-                          fontWeight: 'var(--font-weight-semibold)',
-                          color: 'var(--color-primary)'
-                        }}>
-                          {t('undo')}
-                        </p>
-                      </button>
-                    </div>
-                    )}
-                    
-                    {/* Three-dot vertical menu */}
-                    {payment.id !== 'delivery-note' && (
-                    <div className="absolute flex h-[48px] items-center justify-end left-[219px] px-[10px] py-0 top-0">
-                      <button 
-                        onClick={() => {
-                          setSelectedPaymentId(payment.id);
-                          setIsDiscountModalOpen(true);
-                        }}
-                        className="flex items-center px-[7px] py-[2px] hover:opacity-80 transition-opacity"
-                      >
-                        <div className="h-[11.075px] relative shrink-0 w-[2.625px]">
-                          <svg className="block size-full" fill="none" preserveAspectRatio="none" viewBox="0 0 2.625 11.0752">
-                            <g id="Group">
-                              <path d={svgPathsPayment.p8fcf200} fill="var(--color-secondary-foreground)" />
-                              <path d={svgPathsPayment.p3c2d3880} fill="var(--color-secondary-foreground)" />
-                              <path d={svgPathsPayment.p3ea37700} fill="var(--color-secondary-foreground)" />
-                            </g>
-                          </svg>
-                        </div>
-                      </button>
-                    </div>
-                    )}
-                  </div>
-                ))}
-
-                {/* Separator line - positioned absolutely */}
-                {payments.length > 0 && (
-                  <div className="absolute h-0 left-1/2 top-[57px] -translate-x-1/2 w-[256px]">
-                    <div className="absolute inset-[-1px_0_0_0]">
-                      <svg className="block size-full" fill="none" preserveAspectRatio="none" viewBox="0 0 256 1">
-                        <line stroke="var(--color-border)" x2="256" y1="0.5" y2="0.5" />
-                      </svg>
-                    </div>
+                {inCase && (
+                  <div className="mt-[12px]" style={{ fontSize: 'var(--text-sm)', color: 'var(--color-muted-foreground)' }}>
+                    <p>({formatDecimals(Math.max(0, remainingAmount))})</p>
                   </div>
                 )}
               </div>
             </div>
 
-            {/* Confirm Payment Button - below the card */}
-            {!isProcessingPayment && (
-              <button
-                onClick={handleConfirmPayment}
-                disabled={remainingAmount > 0 || vipBlocked}
-                className="bg-primary text-primary-foreground h-[48px] px-[20px] rounded-[var(--radius)] hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed mt-[20px] w-full"
-                style={{ fontWeight: 'var(--font-weight-semibold)' }}
-              >
-                {t('confirmPayment')}
-              </button>
+            {/* VAT breakdown */}
+            <div className={inCase ? 'hidden' : 'flex flex-col gap-[3px] mb-[15px]'} style={{ fontSize: 'var(--text-sm)', color: 'var(--color-muted-foreground)' }}>
+              <p>({formatCurrency(totalAmount - vatAmount)})</p>
+              <p>{t('includeVat')}: {formatCurrency(vatAmount)}</p>
+            </div>
+
+            {/* Payment entries */}
+            {payments.length > 0 && (
+              <div className="flex flex-col w-full" style={{ borderTop: '1px solid var(--color-border)' }}>
+                {payments.map(payment => {
+                  const status = payment.status ?? 'success';
+                  const locked = payment.id === 'delivery-note';
+                  return (
+                    <div key={payment.id} className={`flex items-center gap-x-[8px] w-full py-[12px]`} style={{ fontSize: inCase ? '16px' : 'var(--text-base)' }}>
+                      {/* Payment cases: one horizontal line (label | amount | icon | action) at all times. The
+                          label keeps a minimum width so it can never be squeezed under the amount. */}
+                      <div className={inCase ? 'flex-1 min-w-[104px] flex flex-col' : 'flex-1 min-w-0 flex flex-col'}>
+                        <span style={inCase && (status === 'processing' || payment.reversing) ? { textTransform: 'uppercase' } : undefined}>
+                          {inCase && payment.reversing ? 'Reversing' : inCase && status === 'processing' ? 'Processing' : payment.methodLabel}
+                        </span>
+                        {payment.reference && !(inCase && (status === 'processing' || payment.reversing)) && (
+                          <span className={inCase ? 'break-words' : 'break-all'} style={{ fontSize: 'var(--text-xs, 11px)', color: 'var(--color-muted-foreground)' }}>{payment.reference}</span>
+                        )}
+                        {status === 'failed' && (
+                          <span style={{ fontSize: 'var(--text-sm)', color: 'var(--color-destructive)' }}>{t('paymentFailed')}</span>
+                        )}
+                      </div>
+                      <Slot on={inCase} className="ml-auto gap-[8px]">
+                      <span className={`shrink-0 whitespace-nowrap${inCase ? ' w-[78px] text-right' : ''}`} style={payment.reversed ? { color: 'var(--color-muted-foreground)' } : undefined}>
+                        {inCase ? formatDecimals(payment.amount) : `${formatCurrency(payment.amount)} ,-`}
+                      </span>
+
+                      {/* Status icon — in the payment cases it sits in a fixed column so icons line up across rows */}
+                      <Slot on={inCase} className="w-[34px] justify-center">
+                        {status === 'success' && !payment.reversed && !payment.reversing && (
+                          inCase
+                            ? (
+                              <div className="relative group flex items-center shrink-0" tabIndex={0} aria-label={t('paymentSucceeded')}>
+                                <CircleCheck size={24} strokeWidth={1.5} className="shrink-0" style={{ color: 'var(--color-success, #3d9a50)' }} />
+                                {/* Same tooltip as "Reversed" */}
+                                <div
+                                  role="tooltip"
+                                  className="absolute bottom-[calc(100%+8px)] right-0 px-[14px] py-[8px] rounded-[var(--radius)] bg-card whitespace-nowrap opacity-0 group-hover:opacity-100 group-focus:opacity-100 pointer-events-none transition-opacity z-10"
+                                  style={{ border: '1.5px solid var(--color-foreground)', fontSize: 'var(--text-sm)', boxShadow: 'var(--elevation-sm)' }}
+                                >
+                                  {t('paymentSucceeded')}
+                                </div>
+                              </div>
+                            )
+                            : <Check size={18} className="shrink-0" style={{ color: 'var(--color-success, #3d9a50)' }} />
+                        )}
+                        {status === 'failed' && (
+                          <CircleX size={18} className="shrink-0" style={{ color: 'var(--color-destructive)' }} />
+                        )}
+                        {payment.reversing && (
+                          <div
+                            className="size-[22px] shrink-0 rounded-full animate-spin"
+                            style={{ border: '3px solid #CCE6FB', borderTopColor: 'var(--color-primary)' }}
+                            role="progressbar"
+                            aria-label="Reversing"
+                          />
+                        )}
+                        {status === 'processing' && inCase && (
+                          <div
+                            className="size-[22px] shrink-0 rounded-full animate-spin"
+                            style={{ border: '3px solid #CCE6FB', borderTopColor: 'var(--color-primary)' }}
+                            role="progressbar"
+                            aria-label={t('paymentOngoing')}
+                          />
+                        )}
+                        {status === 'success' && payment.reversed && (
+                          <div className="relative group flex items-center shrink-0" tabIndex={0} aria-label={t('reversed')}>
+                            {inCase
+                              ? <Undo2 size={24} strokeWidth={1.75} style={{ color: 'var(--color-primary)', transform: 'scaleY(-1)' }} />
+                              : <RotateCcw size={16} style={{ color: 'var(--color-primary)', transform: 'scaleX(-1)' }} />}
+                            <div
+                              className="absolute bottom-[calc(100%+8px)] right-0 px-[14px] py-[8px] rounded-[var(--radius)] bg-card whitespace-nowrap opacity-0 group-hover:opacity-100 group-focus:opacity-100 pointer-events-none transition-opacity"
+                              style={{ border: '1.5px solid var(--color-foreground)', fontSize: 'var(--text-sm)', boxShadow: 'var(--elevation-sm)' }}
+                            >
+                              {t('reversed')}
+                            </div>
+                          </div>
+                        )}
+                      </Slot>
+
+                      {/* Actions — fixed-width column in the payment cases, left aligned */}
+                      <Slot on={inCase} className="w-[164px] gap-[8px]">
+                        {status === 'processing' && inCase && (
+                          <button
+                            onClick={() => handleCancelPayment(payment.id)}
+                            className="flex gap-[6px] items-center shrink-0 hover:opacity-80 transition-opacity"
+                            style={{ color: 'var(--color-primary)', fontSize: 'var(--text-sm)', fontWeight: 'var(--font-weight-semibold)', textTransform: 'uppercase' }}
+                          >
+                            <CircleAlert size={14} />
+                            {t('cancel')}
+                          </button>
+                        )}
+                        {status === 'success' && !payment.reversed && !payment.reversing && !locked && (
+                          <button
+                            onClick={() => (inCase ? setReverseTargetId(payment.id) : handleReversePayment(payment.id))}
+                            className={inCase
+                              ? 'flex gap-[8px] items-center shrink-0 h-[46px] px-[16px] rounded-[var(--radius)] bg-transparent hover:bg-[var(--color-muted)] focus-visible:bg-[var(--color-muted)] transition-colors'
+                              : 'flex gap-[6px] items-center shrink-0 hover:opacity-80 transition-opacity'}
+                            style={inCase
+                              ? { color: 'var(--color-primary)', fontSize: '16px', fontWeight: 'var(--font-weight-semibold)', textTransform: 'uppercase' }
+                              : { color: 'var(--color-primary)', fontSize: 'var(--text-sm)', fontWeight: 'var(--font-weight-semibold)', textTransform: 'uppercase' }}
+                          >
+                            {inCase ? <UndoIcon size={18} /> : <RotateCcw size={14} />}
+                            {t('reverse')}
+                          </button>
+                        )}
+                        {status === 'failed' && (
+                          <>
+                            <button
+                              onClick={() => handleRetryPayment(payment.id)}
+                              className="flex gap-[6px] items-center shrink-0 hover:opacity-80 transition-opacity"
+                              style={{ color: 'var(--color-primary)', fontSize: 'var(--text-sm)', fontWeight: 'var(--font-weight-semibold)', textTransform: 'uppercase' }}
+                            >
+                              <RotateCcw size={14} />
+                              {t('retry')}
+                            </button>
+                            <button onClick={() => handleCancelPayment(payment.id)} aria-label={t('cancel')} className="shrink-0 hover:opacity-80">
+                              <X size={14} />
+                            </button>
+                          </>
+                        )}
+                        {status === 'success' && !payment.reversed && !payment.reversing && !locked && (
+                          <button
+                            onClick={() => { setSelectedPaymentId(payment.id); setIsDiscountModalOpen(true); }}
+                            className="shrink-0 hover:opacity-80 transition-opacity"
+                            aria-label="More"
+                          >
+                            <MoreVertical size={16} style={{ color: 'var(--color-secondary-foreground)' }} />
+                          </button>
+                        )}
+                      </Slot>
+                      </Slot>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Payment in progress — circle rotates, terminal instruction below */}
+            {hasProcessing && !inCase && (
+              <div className="flex flex-col gap-[6px] mt-[8px]">
+                <div className="flex items-center justify-between gap-[16px]">
+                  <div className="flex items-center gap-[12px]">
+                    <div
+                      className="size-[26px] shrink-0 rounded-full animate-spin"
+                      style={{ border: '4px solid #CCE6FB', borderTopColor: 'var(--color-primary)' }}
+                      role="progressbar"
+                      aria-label={t('paymentOngoing')}
+                    />
+                    <span style={{ fontWeight: 'var(--font-weight-semibold)', fontStyle: 'italic', fontSize: 'var(--text-sm)', color: 'var(--color-secondary-foreground)' }}>
+                      {t('paymentOngoing')}
+                    </span>
+                  </div>
+                  <button
+                    onClick={() => { const p = payments.find(x => x.status === 'processing'); if (p) handleCancelPayment(p.id); }}
+                    className="bg-card h-[40px] px-[16px] rounded-[var(--radius)] hover:opacity-80 transition-opacity"
+                    style={{ border: '1px solid var(--color-border)', fontWeight: 'var(--font-weight-semibold)', fontSize: 'var(--text-sm)' }}
+                  >
+                    {t('cancel')}
+                  </button>
+                </div>
+                <span style={{ fontSize: 'var(--text-sm)', color: 'var(--color-muted-foreground)' }}>{t('followTerminal')}</span>
+              </div>
             )}
 
             {/* Blocked VIP card — reuses the existing inline info text pattern,
                 in the orange "warning" theme (not red/destructive error). */}
-            {vipBlocked && !isProcessingPayment && (
+            {vipBlocked && (
               <p
                 className="mt-[10px] text-center"
                 style={{ fontFamily: "'Montserrat', sans-serif", fontSize: 'var(--text-sm)', color: 'var(--Orange-Orange-60, #E66F04)', lineHeight: 1.6 }}
@@ -795,61 +876,76 @@ export function PaymentFlowModal({ isOpen, onClose, totalAmount, onPaymentComple
                 {t('vipCannotFinalize')}
               </p>
             )}
-
-            {/* Payment Processing Animation */}
-            {isProcessingPayment && (
-              <div className="flex gap-[51px] items-center justify-center mt-[20px]">
-                <div className="inline-grid grid-cols-[max-content] grid-rows-[max-content] place-items-start relative">
-                  <div className="absolute inset-[1.25%]">
-                    <svg className="block size-full animate-spin" fill="none" preserveAspectRatio="none" viewBox="0 0 26.325 26.325">
-                      <g id="Group 10">
-                        <path 
-                          clipRule="evenodd" 
-                          d={svgPathsSpinner.p385dff0} 
-                          fill="#CCE6FB" 
-                          fillRule="evenodd" 
-                        />
-                        <path 
-                          clipRule="evenodd" 
-                          d={svgPathsSpinner.p2a286c80} 
-                          fill="var(--color-primary)\" 
-                          fillRule="evenodd" 
-                        />
-                      </g>
-                    </svg>
-                  </div>
-                  <p 
-                    className="absolute left-[37px] top-[3.5px] relative"
-                    style={{ 
-                      fontWeight: 'var(--font-weight-semibold)',
-                      fontStyle: 'italic',
-                      fontSize: '12px',
-                      lineHeight: '1.75',
-                      color: 'var(--color-secondary-foreground)'
-                    }}
-                  >
-                    {t('paymentOngoing')}
-                  </p>
-                </div>
-                <button
-                  onClick={() => setIsProcessingPayment(false)}
-                  className="bg-card flex h-[40px] items-center px-[13px] py-[6px] rounded-[var(--radius)] hover:opacity-80 transition-opacity"
-                  style={{ border: '1px solid var(--color-border)' }}
-                >
-                  <p style={{ 
-                    fontWeight: 'var(--font-weight-semibold)',
-                    fontSize: '13px',
-                    lineHeight: '1.75',
-                    color: 'var(--color-secondary-foreground)'
-                  }}>
-                    {t('cancelPayment')}
-                  </p>
-                </button>
-              </div>
-            )}
           </div>
+
+          {/* Open cash drawer + Complete — below the card, as in the live POS */}
+          {canComplete && (
+            <div className="flex gap-[12px] mt-[20px] flex-wrap">
+              {hasCashPaid && (
+                <button
+                  onClick={() => { if (inCase) playCashDrawerSound(); posToast.info('Cash drawer opened'); }}
+                  className="bg-card h-[48px] px-[20px] rounded-[var(--radius)] hover:bg-muted transition-colors"
+                  style={{ border: '1px solid var(--color-border)', fontWeight: 'var(--font-weight-semibold)' }}
+                >
+                  {t('openCashDrawer')}
+                </button>
+              )}
+              <button
+                onClick={handleConfirmPayment}
+                className="bg-primary text-primary-foreground h-[48px] px-[24px] rounded-[var(--radius)] hover:opacity-90 transition-opacity"
+                style={{ fontWeight: 'var(--font-weight-semibold)' }}
+              >
+                {t('completeSale')}
+              </button>
+            </div>
+          )}
         </div>
       </div>
+
+      {/* Reverse confirmation (payment cases) */}
+      {reverseTargetId && (() => {
+        const target = payments.find(p => p.id === reverseTargetId);
+        if (!target) return null;
+        const title = target.method === 'card' ? t('reverseCardPaymentTitle') : target.method === 'cash' ? t('reverseCashPaymentTitle') : t('reversePaymentTitle');
+        return (
+          <div className="fixed inset-0 z-[10000] flex items-center justify-center" style={{ background: 'rgba(0,0,0,0.4)' }} onClick={() => setReverseTargetId(null)}>
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label={title}
+              onClick={e => e.stopPropagation()}
+              className="bg-card overflow-hidden"
+              style={{ width: 490, maxWidth: 'calc(100vw - 32px)', borderRadius: 'var(--radius)', boxShadow: 'var(--elevation-lg, 0 10px 30px rgba(0,0,0,0.25))' }}
+            >
+              <div className="flex items-center gap-[16px] px-[24px] pt-[28px] pb-[22px]">
+                <Printer size={34} strokeWidth={1.75} />
+                <h2 style={{ fontSize: 'var(--text-xl, 24px)', fontWeight: 'var(--font-weight-bold, 700)' }}>{title}</h2>
+              </div>
+              <div className="flex items-center justify-center py-[40px]" style={{ background: 'var(--color-muted)' }}>
+                <span style={{ fontSize: 'var(--text-xl, 24px)', fontWeight: 'var(--font-weight-bold, 700)', color: 'var(--color-success, #3d9a50)' }}>
+                  {Math.round(target.amount).toLocaleString('no-NO')},00
+                </span>
+              </div>
+              <div className="flex gap-[12px] px-[24px] py-[22px]">
+                <button
+                  onClick={handleConfirmReverse}
+                  className="bg-primary text-primary-foreground h-[48px] px-[24px] rounded-[var(--radius)] hover:opacity-90 transition-opacity"
+                  style={{ fontWeight: 'var(--font-weight-semibold)' }}
+                >
+                  {t('reverse')}
+                </button>
+                <button
+                  onClick={() => setReverseTargetId(null)}
+                  className="bg-card h-[48px] px-[24px] rounded-[var(--radius)] hover:bg-muted transition-colors"
+                  style={{ border: '1px solid var(--color-border)', fontWeight: 'var(--font-weight-semibold)' }}
+                >
+                  {t('cancel')}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Payment completed modal */}
       {isPaymentCompleted && (

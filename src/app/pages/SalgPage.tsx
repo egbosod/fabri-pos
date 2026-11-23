@@ -22,7 +22,7 @@ import { CartSidebar, SelectCustomerButton, SidebarButton } from '../components/
 import { CartColumnHeader } from '../components/CartColumnHeader';
 import { ChevronDown, Check, RotateCcw, ShoppingCart, Trash2, Plus, ClipboardList, User } from 'lucide-react';
 import type { CartItem, OrderGroupData, ProductItem, RowState } from '../types/pos';
-import { isFlowA } from '../utils/settingsUrl';
+import { isFlowA, referenceOnlyPayment } from '../utils/settingsUrl';
 
 /* ═══════════════════════════════════════════════════════════════════════════
    SVG helpers (Salg-specific icons)
@@ -706,9 +706,10 @@ export default function SalgPage() {
   const navigate = useNavigate();
   const { openModal } = useModalParams();
   const { t } = useLanguage();
-  const { erpScenario, hovedordrePlacement, switchUserFlow, parkingConcept } = useSettings();
+  const { erpScenario, hovedordrePlacement, switchUserFlow, parkingConcept, paymentCase } = useSettings();
   const {
     selectedCustomer,
+    customerReference,
     selectedProject,
     handleRemoveCustomer,
     orderGroups,
@@ -794,9 +795,13 @@ export default function SalgPage() {
   }, [orderGroups, addedItems, swipeableOrderLineStates]);
 
   const localHasItems = localPaymentTotals.itemCount > 0;
-  const canPay = localHasItems && !!selectedCustomer;
+  /* Prototype A + Nexstep: a filled customer reference stands in for a customer. */
+  const hasReferenceOnly = referenceOnlyPayment(switchUserFlow, erpScenario) && customerReference.trim() !== '';
+  const canPay = localHasItems && (!!selectedCustomer || hasReferenceOnly);
   /* A VIP-card sale settles as a packing slip — direct payment is not offered. */
-  const canPayNow = canPay && !vipCard;
+  /* A Payment case (prototype scenario) skips the customer requirement: only items in the
+     order are needed. A VIP card still blocks direct payment. */
+  const canPayNow = (paymentCase !== 'Default' ? localHasItems : canPay) && !vipCard;
   /* Over the card's credit limit is treated as a blocked card for status
      display (badge/banner), same as a true Aspect4-blocked card. */
   const vipOverLimit = !!vipCard && localPaymentTotals.total > vipCard.creditLimit;

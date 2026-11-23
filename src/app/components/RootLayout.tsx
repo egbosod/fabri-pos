@@ -227,6 +227,7 @@ function RootLayoutInner() {
     handleRemoveAddedItem,
     selectedCustomer,
     selectedProject,
+    customerReference,
     handleCustomerConfirm,
     handleRemoveCustomer,
     inventorySearchValue,
@@ -549,11 +550,11 @@ function RootLayoutInner() {
       {isModalOpen('customer') && (
         <CustomerSelectionModal
           onClose={() => { setPendingVipCard(null); closeModal(); }}
-          onConfirm={(customer, project) => {
+          onConfirm={(customer, project, reference) => {
             if (isPriceCheckMode) {
               setPriceCheckCustomer(customer, project);
             } else {
-              handleCustomerConfirm(customer, project);
+              handleCustomerConfirm(customer, project, reference);
               if (pendingVipCard) {
                 setVipCard(pendingVipCard);
                 setPendingVipCard(null);
@@ -573,6 +574,7 @@ function RootLayoutInner() {
           blockedOverridable={switchUserFlow === 'C'}
           stackedDeliveryAddress={isFlowA(switchUserFlow) || switchUserFlow === 'C'}
           onCardScanPanelChange={handleCardScanPanelChange}
+          initialReference={isPriceCheckMode ? '' : customerReference}
           initialCustomer={isPriceCheckMode ? priceCheckCustomer : selectedCustomer}
           initialProject={isPriceCheckMode ? priceCheckProject : selectedProject}
         />
