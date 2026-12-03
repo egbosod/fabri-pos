@@ -10,6 +10,7 @@ import type {
   PaymentTotals,
   VipCardData,
 } from '../types/pos';
+import { calcCustomerDiscount } from '../types/pos';
 
 /* ─── Context value shape ──────────────────────────────────────────────────── */
 
@@ -429,14 +430,19 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       if (item.discount) totalDiscount += lineTotal * (item.discount / 100);
     });
 
+    const customerDiscountRate = selectedCustomer?.discountRate ?? 0;
+    const customerDiscount = calcCustomerDiscount(subtotal - totalDiscount, customerDiscountRate);
+
     return {
       subtotal,
       discount: totalDiscount,
-      total: subtotal - totalDiscount - returnAmount,
+      customerDiscount,
+      customerDiscountRate,
+      total: subtotal - totalDiscount - customerDiscount - returnAmount,
       itemCount,
       returnAmount,
     };
-  }, [orderGroups, addedItems]);
+  }, [orderGroups, addedItems, selectedCustomer]);
 
   /**
    * Mid-sale credit-exceeded (open question 5 in docs/vip-card-spec.md).

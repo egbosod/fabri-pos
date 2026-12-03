@@ -203,6 +203,13 @@ export interface Translations {
   amountForWithdrawal: string;
   startPayment: string;
   paymentOngoing: string;
+  cardPaymentFailed: string;
+  unfinishedPayment: string;
+  lockedWhileUnfinished: string;
+  continuePayment: string;
+  partialCardFailedTitle: string;
+  partialCardFailedText: string;
+  partialBlockedLeave: string;
   paymentSucceeded: string;
   paymentStartedToast: string;
   cardPaymentRejectedTitle: string;

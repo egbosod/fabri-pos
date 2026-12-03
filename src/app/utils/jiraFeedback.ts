@@ -4,7 +4,7 @@
 import { dismissPrototypeToast } from './prototypeDescriptions';
 
 /** Power Automate trigger URL. Empty = the Jira icon stays hidden. Set VITE_JIRA_WEBHOOK_URL in .env.local (gitignored). */
-export const JIRA_WEBHOOK_URL: string = (import.meta.env.VITE_JIRA_WEBHOOK_URL as string | undefined) ?? '';
+export const JIRA_WEBHOOK_URL: string = (import.meta.env.VITE_JIRA_WEBHOOK_URL as string | undefined) ?? 'https://5812909a2956e390bf470800bfce9a.51.environment.api.powerplatform.com:443/powerautomate/automations/direct/cu/24/workflows/ccaaf17d86ee48169e2cdd2061813258/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=ioH8-ppr8dmYduCLu8454i7RiHC6HJkzeg6IVe8iK6Q';
 
 /** Comments can only land in this project. The flow has the same guard; change both, knowingly. */
 export const TICKET_RE = /^EBS-\d{1,6}$/;

@@ -45,11 +45,12 @@ export type OrderTypeDisplay = 'off' | 'column' | 'prefix';
 export type ErpScenario = 'Nexstep' | 'Trygg2000' | 'Aspect4' | 'Aspect4 DK' | 'AX' | 'IFS';
 export const ERP_SCENARIOS: ErpScenario[] = ['Nexstep', 'Trygg2000', 'Aspect4', 'Aspect4 DK', 'AX', 'IFS'];
 // Payment scenario cases (prototype control in the header). IDs follow PaymentFlowScenarios.md; append more as they are built.
-export type PaymentCase = 'Default' | 'PAY-CASH-02' | 'PAY-FINISH-07';
-export const PAYMENT_CASES: PaymentCase[] = ['Default', 'PAY-CASH-02', 'PAY-FINISH-07'];
+export type PaymentCase = 'Default' | 'PAY-CASH-02' | 'Partial payment' | 'PAY-FINISH-07';
+export const PAYMENT_CASES: PaymentCase[] = ['Default', 'PAY-CASH-02', 'Partial payment', 'PAY-FINISH-07'];
 export const PAYMENT_CASE_LABELS: Record<PaymentCase, string> = {
   'Default': 'Default',
   'PAY-CASH-02': 'PAY-CASH-02 · Cash, partial',
+  'Partial payment': 'Partial payment · order window + card failure',
   'PAY-FINISH-07': 'PAY-FINISH-07 · Finish fails',
 };
 

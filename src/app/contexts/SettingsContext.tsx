@@ -1,3 +1,4 @@
+import type { PaymentEntry } from '../types/pos';
 import React, { createContext, useContext, useState, useCallback, useRef, ReactNode, useEffect } from 'react';
 import {
   DEFAULT_SETTINGS,
@@ -25,6 +26,8 @@ export interface SettingsContextType {
   setErpScenario: (scenario: ErpScenario) => void;
   paymentCase: PaymentCase;
   setPaymentCase: (c: PaymentCase) => void;
+  salePayments: PaymentEntry[];
+  setSalePayments: React.Dispatch<React.SetStateAction<PaymentEntry[]>>;
   hovedordrePlacement: HovedordrePlacement;
   setHovedordrePlacement: (placement: HovedordrePlacement) => void;
   customerSearchConcept: CustomerSearchConcept;
@@ -82,6 +85,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const [erpScenario, setErpScenario] = useState<ErpScenario>(
     urlSettings.erpScenario ?? DEFAULT_SETTINGS.erpScenario,
   );
+  const [salePayments, setSalePayments] = useState<PaymentEntry[]>([]);
   const [paymentCase, setPaymentCase] = useState<PaymentCase>(
     urlSettings.paymentCase ?? DEFAULT_SETTINGS.paymentCase,
   );
@@ -188,6 +192,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     setSwitchUserFlow(DEFAULT_SETTINGS.switchUserFlow);
     setErpScenario(DEFAULT_SETTINGS.erpScenario);
     setPaymentCase(DEFAULT_SETTINGS.paymentCase);
+    setSalePayments([]);
     setHovedordrePlacement(DEFAULT_SETTINGS.hovedordrePlacement);
     setCustomerSearchConcept(DEFAULT_SETTINGS.customerSearchConcept);
     setPriceCheckLockConcept(DEFAULT_SETTINGS.priceCheckLockConcept);
@@ -239,6 +244,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         setErpScenario,
         paymentCase,
         setPaymentCase,
+        salePayments,
+        setSalePayments,
         hovedordrePlacement,
         setHovedordrePlacement,
         customerSearchConcept,

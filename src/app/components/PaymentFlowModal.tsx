@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useSettings } from '../contexts/SettingsContext';
-import { X, RotateCcw, Check, CircleX, CircleAlert, CircleCheck, Undo2, Printer, MoreVertical, CreditCard } from 'lucide-react';
+import { X, RotateCcw, Check, CircleX, CircleAlert, CircleCheck, Undo2, Printer, CreditCard } from 'lucide-react';
 import { posToast } from '../utils/posToast';
 import { playCashDrawerSound } from '../utils/cashDrawerSound';
 import svgPaths from "../imports/svg-cdeaem494j";
@@ -10,23 +10,8 @@ import Header from '../imports/Header-61-13721';
 import svgPathsPayment from "../imports/svg-ll2p1tnd4y";
 import { PaymentCompletedModal } from './PaymentCompletedModal';
 import { OrderDiscountModal } from './OrderDiscountModal';
-import type { VipCardData } from '../types/pos';
+import type { VipCardData, PaymentEntry, PaymentMethod } from '../types/pos';
 
-type PaymentMethod = 'card' | 'cash' | 'vipps' | 'klarna' | 'deliveryNote' | null;
-
-interface PaymentEntry {
-  id: string;
-  method: PaymentMethod;
-  amount: number;
-  methodLabel: string;
-  reversed?: boolean;
-  /** Reversal in progress (payment cases): still counted as paid until it lands as reversed. */
-  reversing?: boolean;
-  /** Missing = succeeded. Cash succeeds at once; card/Vipps/Klarna go through the terminal. */
-  status?: 'processing' | 'success' | 'failed';
-  /** Terminal reference shown under the method name */
-  reference?: string;
-}
 
 interface PaymentFlowModalProps {
   isOpen: boolean;
@@ -59,19 +44,22 @@ function Slot({ on, className, children }: { on: boolean; className: string; chi
   return on ? <div className={`flex items-center shrink-0 ${className}`}>{children}</div> : <>{children}</>;
 }
 
-export function PaymentFlowModal({ isOpen, onClose, totalAmount, onPaymentComplete, onMenuClick, isMenuOpen, onProfileClick, isProfileOpen, currentUser, vipBlocked = false, vipCard = null }: PaymentFlowModalProps) {
+export function PaymentFlowModal({ isOpen, onClose, totalAmount: totalAmountProp, onPaymentComplete, onMenuClick, isMenuOpen, onProfileClick, isProfileOpen, currentUser, vipBlocked = false, vipCard = null }: PaymentFlowModalProps) {
   const { t } = useLanguage();
   const { paymentCase } = useSettings();
+  // Partial payment works in whole kroner, so the split and the remaining amount add up on screen.
+  const totalAmount = paymentCase === 'Partial payment' ? Math.round(totalAmountProp) : totalAmountProp;
   // Payment cases (prototype scenarios): cash also goes through a processing state, shown inline on the
   // payment row with spinner + Cancel, a start toast and the cash-drawer sound. Default is unchanged.
   const inCase = paymentCase !== 'Default';
   const [selectedMethod, setSelectedMethod] = useState<PaymentMethod>('card');
   const [inputAmount, setInputAmount] = useState('');
-  const [payments, setPayments] = useState<PaymentEntry[]>([]);
+  // Sale payments live in settings context, so leaving and reopening the payment page keeps them.
+  const { salePayments: payments, setSalePayments: setPayments } = useSettings();
   const [extraCashWithdrawal, setExtraCashWithdrawal] = useState(false);
   const [isPaymentCompleted, setIsPaymentCompleted] = useState(false);
   const [isDiscountModalOpen, setIsDiscountModalOpen] = useState(false);
-  const [selectedPaymentId, setSelectedPaymentId] = useState<string | null>(null);
+  const [selectedPaymentId] = useState<string | null>(null); // Set by the order discount menu, hidden for now
   const [reverseTargetId, setReverseTargetId] = useState<string | null>(null);
 
   const remainingAmount = totalAmount - payments.filter(p => !p.reversed && (p.status ?? 'success') === 'success').reduce((sum, p) => sum + p.amount, 0);
@@ -81,6 +69,18 @@ export function PaymentFlowModal({ isOpen, onClose, totalAmount, onPaymentComple
   const hasCashPaid = payments.some(p => p.method === 'cash' && !p.reversed && (p.status ?? 'success') === 'success');
   const canComplete = remainingAmount <= 0 && !hasProcessing && !hasFailed && !vipBlocked && payments.some(p => !p.reversed);
   const cardAttempts = useRef(0);
+  // Partial payment: card attempts count per sale, and each failure raises one sticky toast.
+  const isPartial = paymentCase === 'Partial payment';
+  const prevPaymentStatus = useRef<Record<string, string>>({});
+  const reverseTimers = useRef<Record<string, number>>({});
+  const hasPaymentsInPlace = payments.some(p => !p.reversed);
+  const requestClose = () => {
+    if (isPartial && hasPaymentsInPlace) {
+      posToast.warning(t('partialBlockedLeave'));
+      return;
+    }
+    onClose();
+  };
 
   // A VIP card forces the sale to complete as a delivery/packing note
   // (docs/vip-card-spec.md). Disallowed tenders are hidden outright rather
@@ -98,22 +98,52 @@ export function PaymentFlowModal({ isOpen, onClose, totalAmount, onPaymentComple
         setPayments([{ id: 'delivery-note', method: 'deliveryNote', amount: totalAmount, methodLabel: t('deliveryNoteTender'), status: 'success' }]);
         setInputAmount('');
       } else {
-        if (paymentCase === 'PAY-CASH-02') {
+        if (isPartial && payments.length > 0) {
+          // Partial payment reopened with payments in place: continue with what is left.
+          setSelectedMethod('card');
+          setInputAmount(Math.round(remainingAmount).toString());
+        } else if (isPartial) {
+          // Partial payment: same split as the order window (60% cash paid, 40% card failed).
+          const cashPart = Math.round(totalAmount * 0.6);
+          setPayments([
+            { id: 'seed-cash', method: 'cash', amount: cashPart, methodLabel: getPaymentMethodLabel('cash'), status: 'success' },
+            { id: 'seed-card', method: 'card', amount: Math.max(0, totalAmount - cashPart), methodLabel: getPaymentMethodLabel('card'), status: 'failed', reference: 'BANKAXEPT - DUMMY-BO2-...' },
+          ]);
+          setSelectedMethod('card');
+          setInputAmount(Math.max(0, totalAmount - cashPart).toString());
+        } else if (paymentCase === 'PAY-CASH-02') {
           // Partial cash: stage the cash tab with less than the remaining amount.
           setSelectedMethod('cash');
           setInputAmount(Math.max(1, Math.round(totalAmount * 0.4)).toString());
+          setPayments([]);
         } else {
           setSelectedMethod('card');
           setInputAmount(Math.round(remainingAmount).toString());
+          setPayments([]);
         }
-        setPayments([]);
       }
       setExtraCashWithdrawal(false);
       setIsPaymentCompleted(false);
       setReverseTargetId(null);
-      cardAttempts.current = 0;
+      if (!isPartial) cardAttempts.current = 0;
     }
   }, [isOpen, deliveryNoteOnly, paymentCase]);
+
+  // Partial payment: a card attempt that fails (processing -> failed) shows the sticky "Card Payment failed" toast.
+  // The seeded failed card row is a starting state, so it has no previous status and gives no toast.
+  useEffect(() => {
+    if (!isPartial) return;
+    payments.forEach(p => {
+      const status = p.status ?? 'success';
+      const prev = prevPaymentStatus.current[p.id];
+      prevPaymentStatus.current[p.id] = status;
+      if (status !== 'failed' || prev !== 'processing') return;
+      const paid = payments.filter(x => !x.reversed && (x.status ?? 'success') === 'success').reduce((sum, x) => sum + x.amount, 0);
+      const remaining = Math.max(0, totalAmount - paid);
+      const text = t('partialCardFailedText').replace('{paid}', `${formatCurrency(paid)},-`).replace('{remaining}', `${formatCurrency(remaining)},-`);
+      posToast.errorTitled(t('partialCardFailedTitle'), text);
+    });
+  }, [payments, isPartial, totalAmount, t]);
 
   useEffect(() => {
     // Update input amount when remaining amount changes
@@ -267,7 +297,12 @@ export function PaymentFlowModal({ isOpen, onClose, totalAmount, onPaymentComple
   };
 
   const handleRetryPayment = (paymentId: string) => {
-    setPayments(prev => prev.map(p => p.id === paymentId ? { ...p, status: 'processing' } : p));
+    setPayments(prev => {
+      // A retry never pays more than what is still open (other card payments may have covered part of it).
+      const paid = prev.filter(x => !x.reversed && x.id !== paymentId && (x.status ?? 'success') === 'success').reduce((sum, x) => sum + x.amount, 0);
+      const open = Math.max(0, totalAmount - paid);
+      return prev.map(p => p.id === paymentId ? { ...p, status: 'processing', amount: Math.min(p.amount, open) } : p);
+    });
     runTerminal(paymentId);
   };
 
@@ -283,9 +318,15 @@ export function PaymentFlowModal({ isOpen, onClose, totalAmount, onPaymentComple
     if (!id) return;
     setReverseTargetId(null);
     setPayments(prev => prev.map(p => p.id === id ? { ...p, reversing: true } : p));
-    window.setTimeout(() => {
+    reverseTimers.current[id] = window.setTimeout(() => {
       setPayments(prev => prev.map(p => p.id === id && p.reversing ? { ...p, reversing: false, reversed: true } : p));
     }, 2000);
+  };
+
+  // Payment cases: cancelling a reversal in progress puts the payment back to its paid state.
+  const handleCancelReversal = (paymentId: string) => {
+    window.clearTimeout(reverseTimers.current[paymentId]);
+    setPayments(prev => prev.map(p => p.id === paymentId && p.reversing ? { ...p, reversing: false } : p));
   };
 
   const handleConfirmPayment = () => {
@@ -293,7 +334,8 @@ export function PaymentFlowModal({ isOpen, onClose, totalAmount, onPaymentComple
     // PAY-FINISH-07: finishing always fails. Error toast, cashier stays on the payment page with Complete
     // still available, no retry-specific UI (as in the spec). Simulates the failure; does not resolve it.
     if (paymentCase === 'PAY-FINISH-07') {
-      posToast.error(t('saleFinishFailed'));
+      // Error toasts are sticky (showErrorNotification): stays until the cashier closes it.
+      posToast.error(t('saleFinishFailed'), Infinity);
       return;
     }
     finalizeSale();
@@ -301,6 +343,7 @@ export function PaymentFlowModal({ isOpen, onClose, totalAmount, onPaymentComple
 
   const finalizeSale = () => {
     setIsPaymentCompleted(true);
+    if (isPartial) setPayments([]);
   };
 
   const handleApplyDiscount = (newAmount: number) => {
@@ -323,7 +366,7 @@ export function PaymentFlowModal({ isOpen, onClose, totalAmount, onPaymentComple
         isMenuOpen={isMenuOpen}
         isPaymentMode={true}
         paymentTitle={getPaymentTitle()}
-        onPaymentClose={onClose}
+        onPaymentClose={requestClose}
         onProfileClick={onProfileClick || (() => {})}
         isProfileOpen={isProfileOpen}
         currentUser={currentUser}
@@ -652,10 +695,10 @@ export function PaymentFlowModal({ isOpen, onClose, totalAmount, onPaymentComple
             style={{ boxShadow: 'var(--elevation-sm)' }}
           >
             {/* Top section: Total and Remaining */}
-            <div className={inCase ? 'grid grid-cols-[auto_1fr] gap-x-[16px] items-start mb-[15px] w-full' : 'flex items-start justify-between mb-[5px] w-full'}>
+            <div className="grid grid-cols-[auto_1fr] gap-x-[16px] items-start mb-[15px] w-full">
               <div className="flex flex-col items-start">
                 <p className="whitespace-nowrap" style={{ 
-                  fontSize: inCase ? '16px' : 'var(--text-base)',
+                  fontSize: '16px',
                   fontWeight: 'var(--font-weight-semibold)',
                   color: 'var(--color-secondary-foreground)'
                 }}>
@@ -665,17 +708,15 @@ export function PaymentFlowModal({ isOpen, onClose, totalAmount, onPaymentComple
                   <span style={{ fontSize: '30px' }}>{formatCurrency(totalAmount)}</span>
                   <span style={{ fontSize: 'var(--text-2xl)' }}>,-</span>
                 </div>
-                {inCase && (
-                  <div className="flex flex-col whitespace-nowrap gap-[3px] mt-[12px]" style={{ fontSize: 'var(--text-sm)', color: 'var(--color-muted-foreground)' }}>
-                    <p>({formatDecimals(totalAmount)})</p>
-                    {/* 25% VAT included in the gross amount */}
-                    <p>{t('includeVat')}: {formatDecimals(totalAmount * 0.2)}</p>
-                  </div>
-                )}
+                <div className="flex flex-col whitespace-nowrap gap-[3px] mt-[12px]" style={{ fontSize: 'var(--text-sm)', color: 'var(--color-muted-foreground)' }}>
+                  <p>({formatDecimals(totalAmount)})</p>
+                  {/* 25% VAT included in the gross amount */}
+                  <p>{t('includeVat')}: {formatDecimals(totalAmount * 0.2)}</p>
+                </div>
               </div>
-              <div className={`flex flex-col ${inCase ? 'items-start' : 'items-end'}`}>
+              <div className="flex flex-col items-start">
                 <p className="whitespace-nowrap" style={{ 
-                  fontSize: inCase ? '16px' : 'var(--text-base)',
+                  fontSize: '16px',
                   fontWeight: 'var(--font-weight-semibold)',
                   color: 'var(--color-muted-foreground)'
                 }}>
@@ -688,19 +729,12 @@ export function PaymentFlowModal({ isOpen, onClose, totalAmount, onPaymentComple
                   <span style={{ fontSize: '30px' }}>{formatCurrency(remainingAmount)}</span>
                   <span style={{ fontSize: 'var(--text-2xl)' }}>,-</span>
                 </div>
-                {inCase && (
-                  <div className="mt-[12px]" style={{ fontSize: 'var(--text-sm)', color: 'var(--color-muted-foreground)' }}>
-                    <p>({formatDecimals(Math.max(0, remainingAmount))})</p>
-                  </div>
-                )}
+                <div className="mt-[12px]" style={{ fontSize: 'var(--text-sm)', color: 'var(--color-muted-foreground)' }}>
+                  <p>({formatDecimals(Math.max(0, remainingAmount))})</p>
+                </div>
               </div>
             </div>
 
-            {/* VAT breakdown */}
-            <div className={inCase ? 'hidden' : 'flex flex-col gap-[3px] mb-[15px]'} style={{ fontSize: 'var(--text-sm)', color: 'var(--color-muted-foreground)' }}>
-              <p>({formatCurrency(totalAmount - vatAmount)})</p>
-              <p>{t('includeVat')}: {formatCurrency(vatAmount)}</p>
-            </div>
 
             {/* Payment entries */}
             {payments.length > 0 && (
@@ -720,7 +754,7 @@ export function PaymentFlowModal({ isOpen, onClose, totalAmount, onPaymentComple
                           <span className={inCase ? 'break-words' : 'break-all'} style={{ fontSize: 'var(--text-xs, 11px)', color: 'var(--color-muted-foreground)' }}>{payment.reference}</span>
                         )}
                         {status === 'failed' && (
-                          <span style={{ fontSize: 'var(--text-sm)', color: 'var(--color-destructive)' }}>{t('paymentFailed')}</span>
+                          <span style={{ fontSize: inCase ? '16px' : 'var(--text-sm)', color: 'var(--color-destructive)' }}>{t('paymentFailed')}</span>
                         )}
                       </div>
                       <Slot on={inCase} className="ml-auto gap-[8px]">
@@ -752,7 +786,7 @@ export function PaymentFlowModal({ isOpen, onClose, totalAmount, onPaymentComple
                         )}
                         {payment.reversing && (
                           <div
-                            className="size-[22px] shrink-0 rounded-full animate-spin"
+                            className="size-[24px] shrink-0 rounded-full animate-spin"
                             style={{ border: '3px solid #CCE6FB', borderTopColor: 'var(--color-primary)' }}
                             role="progressbar"
                             aria-label="Reversing"
@@ -760,7 +794,7 @@ export function PaymentFlowModal({ isOpen, onClose, totalAmount, onPaymentComple
                         )}
                         {status === 'processing' && inCase && (
                           <div
-                            className="size-[22px] shrink-0 rounded-full animate-spin"
+                            className="size-[24px] shrink-0 rounded-full animate-spin"
                             style={{ border: '3px solid #CCE6FB', borderTopColor: 'var(--color-primary)' }}
                             role="progressbar"
                             aria-label={t('paymentOngoing')}
@@ -783,13 +817,23 @@ export function PaymentFlowModal({ isOpen, onClose, totalAmount, onPaymentComple
 
                       {/* Actions — fixed-width column in the payment cases, left aligned */}
                       <Slot on={inCase} className="w-[164px] gap-[8px]">
+                        {payment.reversing && inCase && (
+                          <button
+                            onClick={() => handleCancelReversal(payment.id)}
+                            className="flex gap-[8px] items-center shrink-0 h-[46px] px-[16px] rounded-[var(--radius)] bg-transparent hover:bg-[var(--color-muted)] focus-visible:bg-[var(--color-muted)] transition-colors"
+                            style={{ color: 'var(--color-primary)', fontSize: '16px', fontWeight: 'var(--font-weight-semibold)', textTransform: 'uppercase' }}
+                          >
+                            <CircleAlert size={18} />
+                            {t('cancel')}
+                          </button>
+                        )}
                         {status === 'processing' && inCase && (
                           <button
                             onClick={() => handleCancelPayment(payment.id)}
-                            className="flex gap-[6px] items-center shrink-0 hover:opacity-80 transition-opacity"
-                            style={{ color: 'var(--color-primary)', fontSize: 'var(--text-sm)', fontWeight: 'var(--font-weight-semibold)', textTransform: 'uppercase' }}
+                            className="flex gap-[8px] items-center shrink-0 h-[46px] px-[16px] rounded-[var(--radius)] bg-transparent hover:bg-[var(--color-muted)] focus-visible:bg-[var(--color-muted)] transition-colors"
+                            style={{ color: 'var(--color-primary)', fontSize: '16px', fontWeight: 'var(--font-weight-semibold)', textTransform: 'uppercase' }}
                           >
-                            <CircleAlert size={14} />
+                            <CircleAlert size={18} />
                             {t('cancel')}
                           </button>
                         )}
@@ -811,25 +855,18 @@ export function PaymentFlowModal({ isOpen, onClose, totalAmount, onPaymentComple
                           <>
                             <button
                               onClick={() => handleRetryPayment(payment.id)}
-                              className="flex gap-[6px] items-center shrink-0 hover:opacity-80 transition-opacity"
-                              style={{ color: 'var(--color-primary)', fontSize: 'var(--text-sm)', fontWeight: 'var(--font-weight-semibold)', textTransform: 'uppercase' }}
+                              className={inCase
+                                ? 'flex gap-[8px] items-center shrink-0 h-[46px] px-[16px] rounded-[var(--radius)] bg-transparent hover:bg-[var(--color-muted)] focus-visible:bg-[var(--color-muted)] transition-colors'
+                                : 'flex gap-[6px] items-center shrink-0 hover:opacity-80 transition-opacity'}
+                              style={{ color: 'var(--color-primary)', fontSize: inCase ? '16px' : 'var(--text-sm)', fontWeight: 'var(--font-weight-semibold)', textTransform: 'uppercase' }}
                             >
-                              <RotateCcw size={14} />
+                              <RotateCcw size={inCase ? 18 : 14} />
                               {t('retry')}
                             </button>
                             <button onClick={() => handleCancelPayment(payment.id)} aria-label={t('cancel')} className="shrink-0 hover:opacity-80">
                               <X size={14} />
                             </button>
                           </>
-                        )}
-                        {status === 'success' && !payment.reversed && !payment.reversing && !locked && (
-                          <button
-                            onClick={() => { setSelectedPaymentId(payment.id); setIsDiscountModalOpen(true); }}
-                            className="shrink-0 hover:opacity-80 transition-opacity"
-                            aria-label="More"
-                          >
-                            <MoreVertical size={16} style={{ color: 'var(--color-secondary-foreground)' }} />
-                          </button>
                         )}
                       </Slot>
                       </Slot>

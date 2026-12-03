@@ -116,7 +116,7 @@ interface CustomerSelectionModalProps {
 
 // ─── Mock Data ────────────────────────────────────────────────────────────────
 
-const mockCustomers: Customer[] = [
+const baseMockCustomers: Customer[] = [
   { id: '1',  name: 'Fenriz Nattgaard',      customerNumber: '399999', type: 'Proff',  discountRate: 15, category: 'Byggmestre',    mobile: '+47 911 66 666', email: 'fenriz@darkthrone.no',     street: 'Trandalsvegen 12',   postalCode: '1890', city: 'Rakkestad',  creditLimit: '50 000',  availableCredit: '32 450',  totalBalance: '17 550',  invoicedBalance: '12 300',  dueBalance: '5 250' },
   { id: '2',  name: 'Varg Grimfjell',        customerNumber: '400000', type: 'Proff',  discountRate: 20, category: 'Byggmestre',    mobile: '+47 922 77 777', email: 'varg@burzum.no',           street: 'Svartskogsveien 1',  postalCode: '5353', city: 'Straume',    creditLimit: '80 000',  availableCredit: '61 200',  totalBalance: '18 800',  invoicedBalance: '14 600',  dueBalance: '4 200' },
   { id: '3',  name: 'Abbath Blodskjegg',     customerNumber: '400001', type: 'Proff',  discountRate: 18, category: 'Elektrikere',   mobile: '+47 933 88 888', email: 'abbath@immortal.no',       street: 'Isfjellveien 66',    postalCode: '5700', city: 'Voss',       creditLimit: '40 000',  availableCredit: '28 750',  totalBalance: '11 250',  invoicedBalance: '8 900',   dueBalance: '2 350' },
@@ -141,6 +141,13 @@ const mockCustomers: Customer[] = [
   { id: '22', name: 'Snorre Haugen',         customerNumber: '400020', type: 'Privat', discountRate: 0,  category: 'Forbrukersalg', mobile: '+47 955 22 222', email: 'snorre@haugen.no',         street: 'Haugvegen 21',       postalCode: '2850', city: 'Lena' },
   { id: '23', name: 'Snorre Vik Tømrer',     customerNumber: '400021', type: 'Proff',  discountRate: 12, category: 'Tømrere',       mobile: '+47 966 33 333', email: 'snorre@viktomrer.no',      street: 'Vikaveien 3',        postalCode: '3550', city: 'Gol' },
 ];
+
+// Prototype: about half of the customers get a random discount of 0.5-10 %, the rest none.
+// Rolled once per page load, so a customer keeps the same rate while the prototype is open.
+const mockCustomers: Customer[] = baseMockCustomers.map(c => ({
+  ...c,
+  discountRate: Math.random() < 0.5 ? Math.round((0.5 + Math.random() * 9.5) * 10) / 10 : 0,
+}));
 
 // Customers that exist only in the external ERP, not in the local register.
 // Unreachable by normal search — searching 12345 returns nothing until
