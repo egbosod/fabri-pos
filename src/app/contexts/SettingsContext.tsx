@@ -1,3 +1,4 @@
+import type { PaymentEntry } from '../types/pos';
 import React, { createContext, useContext, useState, useCallback, useRef, ReactNode, useEffect } from 'react';
 import {
   DEFAULT_SETTINGS,
@@ -11,10 +12,11 @@ import {
   type FetchOrdersLayout,
   type OrderTypeDisplay,
   type ErpScenario,
+  type PaymentCase,
 } from '../utils/settingsUrl';
 
 // Re-exported for existing consumers that import these types from SettingsContext.
-export type { SwitchUserFlow, HovedordrePlacement, CustomerSearchConcept, PriceCheckLockConcept, ParkingConcept, FetchOrdersLayout, OrderTypeDisplay, ErpScenario };
+export type { SwitchUserFlow, HovedordrePlacement, CustomerSearchConcept, PriceCheckLockConcept, ParkingConcept, FetchOrdersLayout, OrderTypeDisplay, ErpScenario, PaymentCase };
 export { DEFAULT_SETTINGS };
 
 export interface SettingsContextType {
@@ -22,6 +24,10 @@ export interface SettingsContextType {
   setSwitchUserFlow: (flow: SwitchUserFlow) => void;
   erpScenario: ErpScenario;
   setErpScenario: (scenario: ErpScenario) => void;
+  paymentCase: PaymentCase;
+  setPaymentCase: (c: PaymentCase) => void;
+  salePayments: PaymentEntry[];
+  setSalePayments: React.Dispatch<React.SetStateAction<PaymentEntry[]>>;
   hovedordrePlacement: HovedordrePlacement;
   setHovedordrePlacement: (placement: HovedordrePlacement) => void;
   customerSearchConcept: CustomerSearchConcept;
@@ -78,6 +84,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   );
   const [erpScenario, setErpScenario] = useState<ErpScenario>(
     urlSettings.erpScenario ?? DEFAULT_SETTINGS.erpScenario,
+  );
+  const [salePayments, setSalePayments] = useState<PaymentEntry[]>([]);
+  const [paymentCase, setPaymentCase] = useState<PaymentCase>(
+    urlSettings.paymentCase ?? DEFAULT_SETTINGS.paymentCase,
   );
   // Prototype D defaults to ERP AX: picking D (header, Settings or shortcut) selects AX.
   // The ERP can still be changed afterwards.
@@ -181,6 +191,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const resetSettings = useCallback(() => {
     setSwitchUserFlow(DEFAULT_SETTINGS.switchUserFlow);
     setErpScenario(DEFAULT_SETTINGS.erpScenario);
+    setPaymentCase(DEFAULT_SETTINGS.paymentCase);
+    setSalePayments([]);
     setHovedordrePlacement(DEFAULT_SETTINGS.hovedordrePlacement);
     setCustomerSearchConcept(DEFAULT_SETTINGS.customerSearchConcept);
     setPriceCheckLockConcept(DEFAULT_SETTINGS.priceCheckLockConcept);
@@ -230,6 +242,10 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         setSwitchUserFlow,
         erpScenario,
         setErpScenario,
+        paymentCase,
+        setPaymentCase,
+        salePayments,
+        setSalePayments,
         hovedordrePlacement,
         setHovedordrePlacement,
         customerSearchConcept,

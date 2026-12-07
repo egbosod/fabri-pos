@@ -10,6 +10,7 @@ import type {
   PaymentTotals,
   VipCardData,
 } from '../types/pos';
+import { calcCustomerDiscount } from '../types/pos';
 
 /* ─── Context value shape ──────────────────────────────────────────────────── */
 
@@ -26,6 +27,7 @@ export interface ParkedSale {
   orderGroups: OrderGroupData[];
   customer: Customer | null;
   project: Project | null;
+  customerReference?: string;
   vipCard: VipCardData | null;
 }
 
@@ -45,7 +47,9 @@ interface POSContextValue {
   markAllItemsRemoved: () => void;
   selectedCustomer: Customer | null;
   selectedProject: Project | null;
-  handleCustomerConfirm: (customer: Customer | null, project?: Project) => void;
+  /** Prototype A + Nexstep: mandatory customer reference that can stand in for a customer */
+  customerReference: string;
+  handleCustomerConfirm: (customer: Customer | null, project?: Project, reference?: string) => void;
   handleRemoveCustomer: () => void;
   searchQuery: string;
   setSearchQuery: (q: string) => void;
@@ -294,13 +298,17 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
   const [selectedProject, setSelectedProject] = useState<Project | null>(null);
 
-  const handleCustomerConfirm = useCallback((customer: Customer | null, project?: Project) => {
+  const [customerReference, setCustomerReference] = useState('');
+
+  const handleCustomerConfirm = useCallback((customer: Customer | null, project?: Project, reference?: string) => {
     setSelectedCustomer(customer);
     setSelectedProject(project || null);
+    setCustomerReference(reference ?? '');
   }, []);
 
   const handleRemoveCustomer = useCallback(() => {
     setSelectedCustomer(null);
+    setCustomerReference('');
     setSelectedProject(null);
     setSelectedHovedordre(null);
   }, []);
@@ -422,14 +430,19 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       if (item.discount) totalDiscount += lineTotal * (item.discount / 100);
     });
 
+    const customerDiscountRate = selectedCustomer?.discountRate ?? 0;
+    const customerDiscount = calcCustomerDiscount(subtotal - totalDiscount, customerDiscountRate);
+
     return {
       subtotal,
       discount: totalDiscount,
-      total: subtotal - totalDiscount - returnAmount,
+      customerDiscount,
+      customerDiscountRate,
+      total: subtotal - totalDiscount - customerDiscount - returnAmount,
       itemCount,
       returnAmount,
     };
-  }, [orderGroups, addedItems]);
+  }, [orderGroups, addedItems, selectedCustomer]);
 
   /**
    * Mid-sale credit-exceeded (open question 5 in docs/vip-card-spec.md).
@@ -464,6 +477,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     setAddedItems([]);
     setOrderGroups([]);
     setSelectedCustomer(null);
+    setCustomerReference('');
     setSelectedProject(null);
     setSelectedHovedordre(null);
     setVipCard(null);
@@ -486,13 +500,14 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
       orderGroups,
       customer: selectedCustomer,
       project: selectedProject,
+      customerReference,
       vipCard,
     };
     // The first park also brings in the other cashiers' sales, so the list
     // reads like a shared till rather than a one-row table.
     setParkedSales((prev) => [...(prev.length === 0 ? seedColleagueSales() : prev), mine]);
     discardSale();
-  }, [addedItems, orderGroups, selectedCustomer, selectedProject, vipCard, currentUser, paymentTotals.total, discardSale]);
+  }, [addedItems, orderGroups, selectedCustomer, selectedProject, customerReference, vipCard, currentUser, paymentTotals.total, discardSale]);
 
   /** Loads a parked sale back as the live sale and removes it from the list. */
   const restoreParkedSale = useCallback((id: string) => {
@@ -502,6 +517,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     setOrderGroups(sale.orderGroups);
     setSelectedCustomer(sale.customer);
     setSelectedProject(sale.project);
+    setCustomerReference(sale.customerReference ?? '');
     setVipCard(sale.vipCard);
     setParkedSales((prev) => prev.filter((p) => p.id !== id));
   }, [parkedSales]);
@@ -511,6 +527,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     setAddedItems([]);
     setOrderGroups([]);
     setSelectedCustomer(null);
+    setCustomerReference('');
     setSelectedProject(null);
     setSelectedHovedordre(null);
     setSearchQuery('');
@@ -545,6 +562,7 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
     markAllItemsRemoved,
     selectedCustomer,
     selectedProject,
+    customerReference,
     handleCustomerConfirm,
     handleRemoveCustomer,
     searchQuery,

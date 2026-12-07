@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
 import { useModalParams } from '../hooks/useModalParams';
 import svgPaths from '../imports/svg-mrnj5uwtcu';
@@ -22,7 +22,8 @@ import { CartSidebar, SelectCustomerButton, SidebarButton } from '../components/
 import { CartColumnHeader } from '../components/CartColumnHeader';
 import { ChevronDown, Check, RotateCcw, ShoppingCart, Trash2, Plus, ClipboardList, User } from 'lucide-react';
 import type { CartItem, OrderGroupData, ProductItem, RowState } from '../types/pos';
-import { isFlowA } from '../utils/settingsUrl';
+import { calcCustomerDiscount } from '../types/pos';
+import { isFlowA, referenceOnlyPayment } from '../utils/settingsUrl';
 
 /* ═══════════════════════════════════════════════════════════════════════════
    SVG helpers (Salg-specific icons)
@@ -524,7 +525,7 @@ function SearchAndActionsBar({
   const { t } = useLanguage();
   const { searchQuery, inventorySearchValue, setInventorySearchValue, setInventorySearchSubmitted, handleAddToSale, selectedHovedordre, parkedSales } = usePOS();
   const { parkingConcept } = useSettings();
-  const { openModal } = useModalParams();
+  const { openModal, activeModal } = useModalParams();
   const [searchFocused, setSearchFocused] = React.useState(false);
 
   const isAspect4 = erpScenario === 'Aspect4' || erpScenario === 'Aspect4 DK';
@@ -704,11 +705,12 @@ function SidebarHovedordreButton({ disabled = false }: { disabled?: boolean }) {
 
 export default function SalgPage() {
   const navigate = useNavigate();
-  const { openModal } = useModalParams();
+  const { openModal, activeModal } = useModalParams();
   const { t } = useLanguage();
-  const { erpScenario, hovedordrePlacement, switchUserFlow, parkingConcept } = useSettings();
+  const { erpScenario, hovedordrePlacement, switchUserFlow, parkingConcept, paymentCase, salePayments } = useSettings();
   const {
     selectedCustomer,
+    customerReference,
     selectedProject,
     handleRemoveCustomer,
     orderGroups,
@@ -790,13 +792,52 @@ export default function SalgPage() {
       if (item.discount) totalDiscount += lineTotal * (item.discount / 100);
     });
 
-    return { subtotal, discount: totalDiscount, total: subtotal - totalDiscount - returnAmount, itemCount, returnAmount };
-  }, [orderGroups, addedItems, swipeableOrderLineStates]);
+    const customerDiscountRate = selectedCustomer?.discountRate ?? 0;
+    const customerDiscount = calcCustomerDiscount(subtotal - totalDiscount, customerDiscountRate);
+    return { subtotal, discount: totalDiscount, customerDiscount, customerDiscountRate, total: subtotal - totalDiscount - customerDiscount - returnAmount, itemCount, returnAmount };
+  }, [orderGroups, addedItems, swipeableOrderLineStates, selectedCustomer]);
 
   const localHasItems = localPaymentTotals.itemCount > 0;
-  const canPay = localHasItems && !!selectedCustomer;
+  /* Prototype A + Nexstep: a filled customer reference stands in for a customer. */
+  const hasReferenceOnly = referenceOnlyPayment(switchUserFlow, erpScenario) && customerReference.trim() !== '';
+  const canPay = localHasItems && (!!selectedCustomer || hasReferenceOnly);
   /* A VIP-card sale settles as a packing slip — direct payment is not offered. */
-  const canPayNow = canPay && !vipCard;
+  /* A Payment case (prototype scenario) skips the customer requirement: only items in the
+     order are needed. A VIP card still blocks direct payment. */
+  const canPayNow = (paymentCase !== 'Default' ? localHasItems : canPay) && !vipCard;
+  /* Partial payment scope: the order window shows an Unfinished payment card (cash paid, card open).
+     Amounts are derived from the order total for now, not from stored payments. */
+  const partialScope = paymentCase === 'Partial payment' && localHasItems;
+  // Once payments exist on the sale (from the payment page), the panel shows those instead of the estimate.
+  const livePayments = salePayments.filter(p => !p.reversed);
+  const hasLivePayments = livePayments.length > 0;
+  const paidSum = livePayments.filter(p => (p.status ?? 'success') === 'success').reduce((sum, p) => sum + p.amount, 0);
+  // Whole kroner, same as the payment page, so the split adds up on screen.
+  const partialTotal = Math.round(localPaymentTotals.total);
+  const partialCash = Math.round(partialTotal * 0.6);
+  const partialOpen = Math.max(0, partialTotal - partialCash);
+  const partialRemaining = hasLivePayments ? Math.max(0, partialTotal - paidSum) : partialOpen;
+  // Paid rows sit above Discount; "To pay" = total (already net of discount) minus what is paid.
+  const paidSuccess = livePayments.filter(p => (p.status ?? 'success') === 'success');
+  const paidRowsData = partialScope
+    ? (hasLivePayments ? paidSuccess.map(p => ({ id: p.id, label: p.methodLabel, amount: p.amount })) : [{ id: 'estimate-cash', label: t('cash'), amount: partialCash }])
+    : [];
+  const paidForToPay = paidRowsData.reduce((sum, r) => sum + r.amount, 0);
+  const summaryTotal = partialScope ? Math.max(0, partialTotal - paidForToPay) : localPaymentTotals.total;
+  // Payments in place: a sticky orange toast the cashier must close.
+  const lockToastShown = useRef(false);
+  useEffect(() => {
+    // Only on the order window: while the payment page is open it has its own toasts.
+    if (partialScope && hasLivePayments && activeModal !== 'payment') {
+      if (!lockToastShown.current) {
+        lockToastShown.current = true;
+        posToast.warning(t('lockedWhileUnfinished'), Infinity);
+      }
+    } else {
+      lockToastShown.current = false;
+    }
+  }, [partialScope, hasLivePayments, activeModal, t]);
+  const fmtAmount = (n: number) => `${n.toLocaleString('no-NO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   /* Over the card's credit limit is treated as a blocked card for status
      display (badge/banner), same as a true Aspect4-blocked card. */
   const vipOverLimit = !!vipCard && localPaymentTotals.total > vipCard.creditLimit;
@@ -946,27 +987,59 @@ export default function SalgPage() {
           </div>
         )}
 
+        {/* Unfinished payment: warning style from the design system (orange border, orange title, no close). */}
+        {partialScope && (
+          <div
+            className="w-full flex flex-col gap-[8px] rounded-[var(--radius)] p-[15px] shrink-0"
+            data-name="Unfinished payment"
+            style={{ background: 'var(--Orange-Orange-98, #FFF8F3)', border: '1px solid var(--Orange-Orange-60, #E66F04)', fontSize: '16px' }}
+          >
+            <p className="font-semibold" style={{ color: 'var(--Orange-Orange-60, #E66F04)' }}>{t('unfinishedPayment')}</p>
+            {hasLivePayments ? livePayments.filter(p => (p.status ?? 'success') !== 'success').map(pay => (
+              <div key={pay.id} className="flex justify-between gap-[12px]">
+                <span className="text-foreground">{t('cardPaymentFailed')}</span>
+                <span className="text-foreground whitespace-nowrap">{fmtAmount(pay.amount)}</span>
+              </div>
+            )) : (
+              <div className="flex justify-between gap-[12px]">
+                <span className="text-foreground">{t('cardPaymentFailed')}</span>
+                <span className="text-foreground whitespace-nowrap">{fmtAmount(partialOpen)}</span>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Always shown, so the cashier sees how the sale will be calculated
             before the first line is added — it simply reads 0,00 until then. */}
         <PaymentSummary
           subtotal={localPaymentTotals.subtotal}
-          discount={localPaymentTotals.discount}
-          total={localPaymentTotals.total}
+          discount={localPaymentTotals.discount + (localPaymentTotals.customerDiscount ?? 0)}
+          total={summaryTotal}
           itemCount={localPaymentTotals.itemCount}
           returnAmount={localPaymentTotals.returnAmount || 0}
+          paidRows={paidRowsData.length > 0 ? paidRowsData.map(r => (
+            <div key={r.id} className="content-stretch flex items-center justify-between relative shrink-0 w-full">
+              <p className="font-normal leading-[1.75] relative shrink-0 text-[#090914] text-[14px]">{r.label}</p>
+              <p className="font-normal leading-[1.75] relative shrink-0 text-[#090914] text-[14px] whitespace-nowrap">
+                {fmtAmount(r.amount)} <span style={{ color: 'var(--color-success, #3d9a50)' }}>✓</span>
+              </p>
+            </div>
+          )) : undefined}
         />
 
         <div className="content-stretch flex flex-col gap-[10px] items-start justify-end relative shrink-0 w-full" data-name="Buttons">
           {/* Always present, so the path to a packing slip stays visible — it
               only becomes actionable once there is a customer and a line. */}
-          <SidebarButton variant="outline" disabled={!canPay} onClick={() => { if (canPay) openModal('packing-slip-signature'); }}>
+          {/* Always present, so the path to a packing slip stays visible — it
+              only becomes actionable once there is a customer and a line. */}
+          <SidebarButton variant="outline" disabled={!canPay || partialScope} onClick={() => { if (canPay && !partialScope) openModal('packing-slip-signature'); }}>
             {t('createPackingSlip')}
           </SidebarButton>
           <SidebarButton
             variant="primary"
-            disabled={!canPayNow}
+            disabled={partialScope ? !localHasItems : !canPayNow}
             title={vipCard ? t('vipDeliveryNoteOnly') : undefined}
-            onClick={() => { if (canPayNow) openModal('payment'); }}
+            onClick={() => { if (partialScope ? localHasItems : canPayNow) openModal('payment'); }}
           >
             {t('payNow')}
           </SidebarButton>

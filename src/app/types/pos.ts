@@ -142,6 +142,14 @@ export interface PaymentTotals {
   total: number;
   itemCount: number;
   returnAmount: number;
+  /** Customer-level discount in whole units, taken after item discounts. */
+  customerDiscount?: number;
+  customerDiscountRate?: number;
+}
+
+/** Customer discount in whole units, on the amount left after item discounts. */
+export function calcCustomerDiscount(netAmount: number, ratePercent = 0): number {
+  return ratePercent > 0 && netAmount > 0 ? Math.round(netAmount * (ratePercent / 100)) : 0;
 }
 
 /* ─── VIP card (Aspect4 DK / Prototypes B & C) ─────────────────────────────── */
@@ -170,4 +178,20 @@ export interface VipCardData {
    * instead of the usual hard/soft block copy, and the credit panel keeps its
    * default (non-danger) styling — no red border, no "Over credit limit" line. */
   blockedResolvableByRemovingItems?: boolean;
+}
+
+export type PaymentMethod = 'card' | 'cash' | 'vipps' | 'klarna' | 'deliveryNote' | null;
+
+export interface PaymentEntry {
+  id: string;
+  method: PaymentMethod;
+  amount: number;
+  methodLabel: string;
+  reversed?: boolean;
+  /** Reversal in progress (payment cases): still counted as paid until it lands as reversed. */
+  reversing?: boolean;
+  /** Missing = succeeded. Cash succeeds at once; card/Vipps/Klarna go through the terminal. */
+  status?: 'processing' | 'success' | 'failed';
+  /** Terminal reference shown under the method name */
+  reference?: string;
 }

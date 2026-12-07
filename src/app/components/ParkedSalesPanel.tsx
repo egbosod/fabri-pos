@@ -73,7 +73,7 @@ export function ParkedSalesPanel({ sales, currentUser, onRestore, onClose, varia
         className={
           isModal
             ? 'fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-50 flex flex-col bg-card shadow-lg rounded-[var(--radius)] w-[min(784px,calc(100vw-40px))] h-[min(600px,calc(100vh-80px))]'
-            : 'fixed right-[10px] top-[104px] z-50 flex flex-col bg-card shadow-lg rounded-[3px] w-[min(784px,calc(100vw-20px))] h-[min(520px,calc(100vh-124px))]'
+            : 'fixed right-[10px] top-[calc(104px+var(--proto-bar-h,0px))] z-50 flex flex-col bg-card shadow-lg rounded-[3px] w-[min(784px,calc(100vw-20px))] h-[min(520px,calc(100vh-124px))]'
         }
         style={{
           fontFamily: "'Montserrat', sans-serif",
