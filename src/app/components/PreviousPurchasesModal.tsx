@@ -535,7 +535,7 @@ export function PreviousPurchasesModal({ onClose, customerName, onAddAsNormalSal
     <div
       style={{
         position: 'fixed',
-        top: 60,
+        top: 'calc(60px + var(--proto-bar-h, 0px))',
         left: 0,
         right: 0,
         bottom: 0,

@@ -722,7 +722,7 @@ export function SettingsModal() {
       style={{
         position: 'fixed',
         inset: 0,
-        zIndex: 100,
+        zIndex: 100001, // always above the prototype bar (z 100000)
         background: 'rgba(0,0,0,0.5)',
         display: 'flex',
         alignItems: 'center',

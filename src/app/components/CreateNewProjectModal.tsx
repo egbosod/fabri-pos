@@ -130,7 +130,7 @@ export function CreateNewProjectModal({ onClose, customerName, initialName = '',
 
   return (
     <div
-      style={{ position: 'fixed', inset: 0, zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.18)' }}
+      style={{ position: 'fixed', inset: 'var(--proto-bar-h, 0px) 0 0 0', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.18)' }}
       onClick={onClose}
     >
       <div
