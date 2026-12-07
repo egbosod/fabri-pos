@@ -107,8 +107,3 @@ export function prototypeToast(
     ...PROTOTYPE_TOAST_OPTS,
   });
 }
-
-/** Remove the pink prototype toast, e.g. so it is not in a screenshot. */
-export function dismissPrototypeToast(): void {
-  toast.dismiss(PROTOTYPE_TOAST_ID);
-}

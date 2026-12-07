@@ -8,9 +8,6 @@ export type SwitchUserFlow = 'A' | 'B' | 'C' | 'D' | 'X';
 /** Prototype D is a copy of A: every A behaviour applies to D unless explicitly branched. */
 export const isFlowA = (flow: SwitchUserFlow): boolean => flow === 'A' || flow === 'D' || flow === 'X';
 /** Prototype X is a copy of D: every D behaviour applies to X unless explicitly branched. */
-/** Prototype A + Nexstep only (not D/X): a mandatory customer reference stands in for a customer. */
-export const referenceOnlyPayment = (flow: SwitchUserFlow, erp: string): boolean => flow === 'A' && erp === 'Nexstep';
-
 export const isFlowD = (flow: SwitchUserFlow): boolean => flow === 'D' || flow === 'X';
 /** Price-check lock concept paired with a flow (D reuses A's). */
 export const lockConceptForFlow = (flow: SwitchUserFlow): PriceCheckLockConcept => (flow === 'D' || flow === 'X' ? 'A' : flow);
@@ -44,15 +41,6 @@ export type FetchOrdersLayout = 'modal' | 'fullscreen';
 export type OrderTypeDisplay = 'off' | 'column' | 'prefix';
 export type ErpScenario = 'Nexstep' | 'Trygg2000' | 'Aspect4' | 'Aspect4 DK' | 'AX' | 'IFS';
 export const ERP_SCENARIOS: ErpScenario[] = ['Nexstep', 'Trygg2000', 'Aspect4', 'Aspect4 DK', 'AX', 'IFS'];
-// Payment scenario cases (prototype control in the header). IDs follow PaymentFlowScenarios.md; append more as they are built.
-export type PaymentCase = 'Default' | 'PAY-CASH-02' | 'Partial payment' | 'PAY-FINISH-07';
-export const PAYMENT_CASES: PaymentCase[] = ['Default', 'PAY-CASH-02', 'Partial payment', 'PAY-FINISH-07'];
-export const PAYMENT_CASE_LABELS: Record<PaymentCase, string> = {
-  'Default': 'Default',
-  'PAY-CASH-02': 'PAY-CASH-02 · Cash, partial',
-  'Partial payment': 'Partial payment · order window + card failure',
-  'PAY-FINISH-07': 'PAY-FINISH-07 · Finish fails',
-};
 
 /**
  * Pick order defaults per prototype. Switching prototype applies these (the toggles in
@@ -71,7 +59,6 @@ export const pickOrderDefaultsForFlow = (
 export interface SharedSettings {
   switchUserFlow: SwitchUserFlow;
   erpScenario: ErpScenario;
-  paymentCase: PaymentCase;
   hovedordrePlacement: HovedordrePlacement;
   customerSearchConcept: CustomerSearchConcept;
   priceCheckLockConcept: PriceCheckLockConcept;
@@ -96,7 +83,6 @@ export interface SharedSettings {
 export const DEFAULT_SETTINGS: SharedSettings = {
   switchUserFlow: 'C',
   erpScenario: 'Aspect4 DK',
-  paymentCase: 'Default',
   hovedordrePlacement: 'B',
   customerSearchConcept: 'A',
   priceCheckLockConcept: 'A',
@@ -157,12 +143,6 @@ const SHARED_SETTINGS: AnySettingSpec[] = [
     key: 'erpScenario',
     param: 'erp',
     parse: makeEnumParser<ErpScenario>(ERP_SCENARIOS),
-    serialize: v => v,
-  },
-  {
-    key: 'paymentCase',
-    param: 'paymentcase',
-    parse: makeEnumParser<PaymentCase>(PAYMENT_CASES),
     serialize: v => v,
   },
   {

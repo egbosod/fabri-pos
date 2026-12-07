@@ -13,7 +13,7 @@ import type { VipCardData } from '../types/pos';
 import { formatAmount } from '../utils/formatAmount';
 import { posToast } from '../utils/posToast';
 import { EgList, type EgListRow, type EgListSection } from './EgList';
-import { isFlowA, isFlowD, referenceOnlyPayment } from '../utils/settingsUrl';
+import { isFlowA, isFlowD } from '../utils/settingsUrl';
 
 // ─── Interfaces ───────────────────────────────────────────────────────────────
 
@@ -72,7 +72,7 @@ interface Project {
 
 interface CustomerSelectionModalProps {
   onClose: () => void;
-  onConfirm: (customer: Customer | null, project?: Project, reference?: string) => void;
+  onConfirm: (customer: Customer | null, project?: Project) => void;
   isPriceCheckMode?: boolean;
   /** Pre-populated data from a physical card scan (Aspect4) */
   scannedCardData?: ScannedCardData | null;
@@ -110,13 +110,11 @@ interface CustomerSelectionModalProps {
   initialCustomer?: { id: string } | null;
   /** Project already on the sale — reopening the modal starts from it */
   initialProject?: { id: string } | null;
-  /** Prototype A + Nexstep: previously confirmed customer reference */
-  initialReference?: string;
 }
 
 // ─── Mock Data ────────────────────────────────────────────────────────────────
 
-const baseMockCustomers: Customer[] = [
+const mockCustomers: Customer[] = [
   { id: '1',  name: 'Fenriz Nattgaard',      customerNumber: '399999', type: 'Proff',  discountRate: 15, category: 'Byggmestre',    mobile: '+47 911 66 666', email: 'fenriz@darkthrone.no',     street: 'Trandalsvegen 12',   postalCode: '1890', city: 'Rakkestad',  creditLimit: '50 000',  availableCredit: '32 450',  totalBalance: '17 550',  invoicedBalance: '12 300',  dueBalance: '5 250' },
   { id: '2',  name: 'Varg Grimfjell',        customerNumber: '400000', type: 'Proff',  discountRate: 20, category: 'Byggmestre',    mobile: '+47 922 77 777', email: 'varg@burzum.no',           street: 'Svartskogsveien 1',  postalCode: '5353', city: 'Straume',    creditLimit: '80 000',  availableCredit: '61 200',  totalBalance: '18 800',  invoicedBalance: '14 600',  dueBalance: '4 200' },
   { id: '3',  name: 'Abbath Blodskjegg',     customerNumber: '400001', type: 'Proff',  discountRate: 18, category: 'Elektrikere',   mobile: '+47 933 88 888', email: 'abbath@immortal.no',       street: 'Isfjellveien 66',    postalCode: '5700', city: 'Voss',       creditLimit: '40 000',  availableCredit: '28 750',  totalBalance: '11 250',  invoicedBalance: '8 900',   dueBalance: '2 350' },
@@ -141,13 +139,6 @@ const baseMockCustomers: Customer[] = [
   { id: '22', name: 'Snorre Haugen',         customerNumber: '400020', type: 'Privat', discountRate: 0,  category: 'Forbrukersalg', mobile: '+47 955 22 222', email: 'snorre@haugen.no',         street: 'Haugvegen 21',       postalCode: '2850', city: 'Lena' },
   { id: '23', name: 'Snorre Vik Tømrer',     customerNumber: '400021', type: 'Proff',  discountRate: 12, category: 'Tømrere',       mobile: '+47 966 33 333', email: 'snorre@viktomrer.no',      street: 'Vikaveien 3',        postalCode: '3550', city: 'Gol' },
 ];
-
-// Prototype: about half of the customers get a random discount of 0.5-10 %, the rest none.
-// Rolled once per page load, so a customer keeps the same rate while the prototype is open.
-const mockCustomers: Customer[] = baseMockCustomers.map(c => ({
-  ...c,
-  discountRate: Math.random() < 0.5 ? Math.round((0.5 + Math.random() * 9.5) * 10) / 10 : 0,
-}));
 
 // Customers that exist only in the external ERP, not in the local register.
 // Unreachable by normal search — searching 12345 returns nothing until
@@ -1035,7 +1026,6 @@ export function CustomerSelectionModal({
   onCardScanPanelChange,
   initialCustomer = null,
   initialProject = null,
-  initialReference = '',
 }: CustomerSelectionModalProps) {
   const { t } = useLanguage();
   const { switchUserFlow, erpScenario, allowCreateProject, allowCreateContactPerson, showExpiredProjectsToggle, scanCustomerCard, customerSearchConcept, brandSyncEnabled } = useSettings();
@@ -1178,7 +1168,7 @@ export function CustomerSelectionModal({
   const modalRect = useAnchorRect(modalRef, customerOpen || projectOpen);
 
   // General fields
-  const [customerReference, setCustomerReference] = useState(initialReference);
+  const [customerReference, setCustomerReference] = useState('');
   const [contactPerson, setContactPerson] = useState('');
   const [requisitionNumber, setRequisitionNumber] = useState('');
 
@@ -1404,18 +1394,7 @@ export function CustomerSelectionModal({
   // Prototype D on AX: Contact person is mandatory. Confirm stays clickable and an orange toast explains what to fix.
   const axContactRequired = isFlowD(switchUserFlow) && erpScenario === 'AX';
 
-  // Prototype A + Nexstep: the customer reference is mandatory and stands in for a customer.
-  const referenceRequired = !isPriceCheckMode && referenceOnlyPayment(switchUserFlow, erpScenario);
-
   const handleConfirm = () => {
-    if (referenceRequired) {
-      if (customerReference.trim() === '') {
-        posToast.error(t('fieldMandatoryToast').replace('{field}', t('customerReferenceRequired').replace(' *', '')));
-        return;
-      }
-      onConfirm(selectedCustomer, selectedProject || undefined, customerReference.trim());
-      return;
-    }
     if (axContactRequired && selectedCustomer && contactPerson.trim() === '') {
       posToast.warning(t('contactPersonMandatoryToast'));
       return;
@@ -1984,7 +1963,7 @@ export function CustomerSelectionModal({
                           <>
                             {/* Kundens referanse */}
                             <div>
-                              <FieldLabel>{referenceRequired ? t('customerReferenceRequired') : t('customerReference')}</FieldLabel>
+                              <FieldLabel>{t('customerReference')}</FieldLabel>
                               <InputBox focused={false}>
                                 <input
                                   style={{ ...baseInputStyle, color: customerReference ? 'var(--foreground)' : 'var(--muted-foreground)' }}
@@ -2798,7 +2777,7 @@ export function CustomerSelectionModal({
               onConfirm={handleConfirm}
               cancelText={t('cancel')}
               confirmText={t('confirm')}
-              confirmDisabled={referenceRequired ? false : (!selectedCustomer || (!isFlowA(switchUserFlow) && !vipMandatoryFilled))}
+              confirmDisabled={!selectedCustomer || (!isFlowA(switchUserFlow) && !vipMandatoryFilled)}
               extraAction={vipCard ? {
                 label: t('removeVipCard'),
                 onClick: handleVipRemoveOrDismiss,

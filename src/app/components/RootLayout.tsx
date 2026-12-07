@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router';
 import { Toaster } from 'sonner@2.0.3';
 import { HeaderWithMenu } from './HeaderWithMenu';
-import { PrototypeBar, PROTOTYPE_BAR_HEIGHT } from './PrototypeBar';
 import { SwitchUserModalFlowB } from './SwitchUserModalFlowB';
 import { CustomerSelectionModal } from './CustomerSelectionModal';
 import { PdaModal } from './PdaModal';
@@ -228,7 +227,6 @@ function RootLayoutInner() {
     handleRemoveAddedItem,
     selectedCustomer,
     selectedProject,
-    customerReference,
     handleCustomerConfirm,
     handleRemoveCustomer,
     inventorySearchValue,
@@ -551,11 +549,11 @@ function RootLayoutInner() {
       {isModalOpen('customer') && (
         <CustomerSelectionModal
           onClose={() => { setPendingVipCard(null); closeModal(); }}
-          onConfirm={(customer, project, reference) => {
+          onConfirm={(customer, project) => {
             if (isPriceCheckMode) {
               setPriceCheckCustomer(customer, project);
             } else {
-              handleCustomerConfirm(customer, project, reference);
+              handleCustomerConfirm(customer, project);
               if (pendingVipCard) {
                 setVipCard(pendingVipCard);
                 setPendingVipCard(null);
@@ -575,7 +573,6 @@ function RootLayoutInner() {
           blockedOverridable={switchUserFlow === 'C'}
           stackedDeliveryAddress={isFlowA(switchUserFlow) || switchUserFlow === 'C'}
           onCardScanPanelChange={handleCardScanPanelChange}
-          initialReference={isPriceCheckMode ? '' : customerReference}
           initialCustomer={isPriceCheckMode ? priceCheckCustomer : selectedCustomer}
           initialProject={isPriceCheckMode ? priceCheckProject : selectedProject}
         />
@@ -806,14 +803,9 @@ function RootLayoutInner() {
 
   return (
     <div
-      className="bg-background content-stretch flex flex-col isolate items-start relative w-full"
-      style={{
-        fontFamily: "'Montserrat', sans-serif",
-        height: showFlowIndicator ? `calc(100vh - ${PROTOTYPE_BAR_HEIGHT}px)` : '100vh',
-        marginTop: showFlowIndicator ? PROTOTYPE_BAR_HEIGHT : 0,
-      }}
+      className="bg-background content-stretch flex flex-col isolate items-start relative h-screen w-full"
+      style={{ fontFamily: "'Montserrat', sans-serif" }}
     >
-      <PrototypeBar />
 
       {/* ── Shared Header ────────────────────────────────────────────────── */}
       <div id="app-header" className="content-stretch flex flex-col items-start relative shrink-0 w-full z-[3] [[data-fetch-orders-fullscreen]_&]:z-[60]">

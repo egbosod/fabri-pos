@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react';
 import { useLanguage } from '../contexts/LanguageContext';
 
 interface PaymentSummaryProps {
@@ -9,8 +8,6 @@ interface PaymentSummaryProps {
   customerDiscount?: number;
   customerDiscountRate?: number;
   returnAmount?: number;
-  /** Rows shown between "Total before discount" and "Discount" (e.g. payments already made). */
-  paidRows?: ReactNode;
 }
 
 export function PaymentSummary({ 
@@ -20,8 +17,7 @@ export function PaymentSummary({
   itemCount,
   customerDiscount = 0,
   customerDiscountRate = 0,
-  returnAmount = 0,
-  paidRows = null,
+  returnAmount = 0
 }: PaymentSummaryProps) {
   const { t } = useLanguage();
   const formatCurrency = (amount: number) => {
@@ -42,8 +38,6 @@ export function PaymentSummary({
           <p className="font-normal leading-[1.75] relative shrink-0 text-[#090914] text-[14px]">{formatCurrency(subtotal)}</p>
         </div>
         
-        {paidRows}
-
         {/* Item-level Rabatt — always visible, at 0,00 when there is no
             discount, so the three-line calculation keeps its shape */}
         <div className="content-stretch flex items-center justify-between relative shrink-0 w-full">

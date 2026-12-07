@@ -48,8 +48,7 @@ export function useCopyShareLink() {
     timeoutRef.current = setTimeout(() => setCopyStatus(null), 2000);
   };
 
-  /** The link for the current settings, without copying it. Jira feedback snapshots this before capture. */
-  const getShareLink = () => {
+  const copyShareLink = () => {
     const settings: SharedSettings = {
       switchUserFlow,
       erpScenario,
@@ -73,11 +72,7 @@ export function useCopyShareLink() {
       showForgotPassword,
     };
 
-    return buildShareURL(settings);
-  };
-
-  const copyShareLink = () => {
-    navigator.clipboard.writeText(getShareLink()).then(
+    navigator.clipboard.writeText(buildShareURL(settings)).then(
       () => {
         flashCopyStatus('copied');
         prototypeToast('Share link copied', 'Your current prototype settings are encoded in the URL');
@@ -89,5 +84,5 @@ export function useCopyShareLink() {
     );
   };
 
-  return { copyStatus, copyShareLink, getShareLink };
+  return { copyStatus, copyShareLink };
 }

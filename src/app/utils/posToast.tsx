@@ -49,7 +49,7 @@ function CloseButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-function show(kind: Kind, message: string, duration = 2500, title?: string) {
+function show(kind: Kind, message: string, duration = 2500) {
   const { border, bg } = COLORS[kind];
   return toast.custom(
     (id) => (
@@ -72,14 +72,7 @@ function show(kind: Kind, message: string, duration = 2500, title?: string) {
           lineHeight: 1.5,
         }}
       >
-        {title ? (
-          <div className="flex flex-col gap-[6px]">
-            <span style={{ color: border, fontSize: 'var(--text-xl, 20px)', fontWeight: 600 }}>{title}</span>
-            <span style={{ fontWeight: 700 }}>{message}</span>
-          </div>
-        ) : (
-          <span>{message}</span>
-        )}
+        <span>{message}</span>
         <CloseButton onClick={() => toast.dismiss(id)} />
       </div>
     ),
@@ -92,8 +85,4 @@ export const posToast = {
   error: (message: string, duration?: number) => show('error', message, duration),
   warning: (message: string, duration?: number) => show('warning', message, duration),
   info: (message: string, duration?: number) => show('info', message, duration),
-  /** Blue toast with a coloured title above a bold message (e.g. a rejected payment). */
-  infoTitled: (title: string, message: string, duration = 4000) => show('info', message, duration, title),
-  /** Sticky red error with a title; stays until the cashier closes it. */
-  errorTitled: (title: string, message: string) => show('error', message, Infinity, title),
 };

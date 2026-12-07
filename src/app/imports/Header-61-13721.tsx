@@ -2,6 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import svgPaths from "./svg-xmty2pj7q1";
 import { useSettings } from '../contexts/SettingsContext';
 import { useLanguage } from '../contexts/LanguageContext';
+import { ERP_SCENARIOS, lockConceptForFlow, parkingConceptForFlow } from '../utils/settingsUrl';
+import { useCopyShareLink } from '../hooks/useCopyShareLink';
+import { Copy, Check, Settings } from 'lucide-react';
 import { BasketShoppingIcon } from '../components/BasketShoppingIcon';
 
 function EgFabriLogoWhite1() {
@@ -97,8 +100,150 @@ function UserIcon() {
 }
 
 function Frame137({ onClick, isProfileOpen, currentUser }: { onClick: () => void; isProfileOpen?: boolean; currentUser?: string }) {
+  const { switchUserFlow, setSwitchUserFlow, setPriceCheckLockConcept, setParkingConcept, showFlowIndicator, erpScenario, setErpScenario, openSettingsModal } = useSettings();
+  const [isFlowMenuOpen, setIsFlowMenuOpen] = useState(false);
+  const flowMenuRef = useRef<HTMLDivElement>(null);
+  const [isErpMenuOpen, setIsErpMenuOpen] = useState(false);
+  const erpMenuRef = useRef<HTMLDivElement>(null);
+  const { copyStatus, copyShareLink } = useCopyShareLink();
+
+  // The ERP menu stays open until the user picks a scenario, toggles it, or
+  // clicks outside it. Closing on mouse-leave made it vanish whenever the
+  // pointer drifted off the pill, which is too fragile for a settings picker.
+  // Capture phase so a stopPropagation elsewhere can't swallow the click.
+  useEffect(() => {
+    if (!isFlowMenuOpen) return;
+    const closeOnOutsidePress = (e: MouseEvent) => {
+      if (!flowMenuRef.current?.contains(e.target as Node)) setIsFlowMenuOpen(false);
+    };
+    document.addEventListener('mousedown', closeOnOutsidePress, true);
+    return () => document.removeEventListener('mousedown', closeOnOutsidePress, true);
+  }, [isFlowMenuOpen]);
+
+  useEffect(() => {
+    if (!isErpMenuOpen) return;
+    const closeOnOutsidePress = (e: MouseEvent) => {
+      if (!erpMenuRef.current?.contains(e.target as Node)) setIsErpMenuOpen(false);
+    };
+    document.addEventListener('mousedown', closeOnOutsidePress, true);
+    return () => document.removeEventListener('mousedown', closeOnOutsidePress, true);
+  }, [isErpMenuOpen]);
+
   return (
     <div className="content-stretch flex gap-[10px] items-center relative shrink-0">
+      {showFlowIndicator && (
+        <div className="flex items-center gap-2 relative">
+          <div className="relative" ref={flowMenuRef}>
+            <button
+              type="button"
+              onClick={() => setIsFlowMenuOpen(v => !v)}
+              className="bg-white text-[#FF00FF] border border-[#FF00FF] text-[11px] font-semibold font-['Montserrat'] px-2 py-0.5 rounded-full flex items-center gap-1 cursor-pointer hover:opacity-80 transition-opacity"
+              aria-haspopup="listbox"
+              aria-expanded={isFlowMenuOpen}
+            >
+              Prototype {switchUserFlow}
+              <ChevronDown2 isOpen={isFlowMenuOpen} color="#FF00FF" />
+            </button>
+            {isFlowMenuOpen && (
+              <div
+                role="listbox"
+                className="absolute right-0 top-[calc(100%+6px)] z-[9999] bg-white rounded-[8px] shadow-lg p-2 flex flex-col gap-1.5 w-[220px]"
+              >
+                {(['A', 'B', 'C', 'D', 'X'] as const).map(flow => (
+                  <button
+                    key={flow}
+                    type="button"
+                    role="option"
+                    aria-selected={flow === switchUserFlow}
+                    onClick={() => {
+                      // Same pairing as the A/B/C keyboard shortcut.
+                      setSwitchUserFlow(flow);
+                      setPriceCheckLockConcept(lockConceptForFlow(flow));
+                      setParkingConcept(parkingConceptForFlow(flow));
+                      setIsFlowMenuOpen(false);
+                    }}
+                    className={`text-right text-[11px] font-semibold font-['Montserrat'] px-2 py-1 rounded-full cursor-pointer transition-colors ${
+                      flow === switchUserFlow
+                        ? 'bg-[#FF00FF] text-white'
+                        : 'bg-[#f2f2f2] text-[#22222c] hover:bg-[#e5e5e5]'
+                    }`}
+                  >
+                    Prototype {flow}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="relative" ref={erpMenuRef}>
+            <button
+              type="button"
+              onClick={() => setIsErpMenuOpen(v => !v)}
+              className="bg-[#FF00FF] text-white text-[11px] font-semibold font-['Montserrat'] px-2 py-0.5 rounded-full flex items-center gap-1 cursor-pointer hover:opacity-80 transition-opacity"
+              aria-haspopup="listbox"
+              aria-expanded={isErpMenuOpen}
+            >
+              {erpScenario}
+              <ChevronDown2 isOpen={isErpMenuOpen} />
+            </button>
+            {isErpMenuOpen && (
+              <div
+                role="listbox"
+                className="absolute left-0 top-[calc(100%+6px)] z-[9999] bg-white rounded-[8px] shadow-lg p-2 flex flex-wrap gap-1.5 w-[220px]"
+              >
+                {ERP_SCENARIOS.map(scenario => (
+                  <button
+                    key={scenario}
+                    type="button"
+                    role="option"
+                    aria-selected={scenario === erpScenario}
+                    onClick={() => {
+                      setErpScenario(scenario);
+                      setIsErpMenuOpen(false);
+                    }}
+                    className={`text-[11px] font-semibold font-['Montserrat'] px-2 py-1 rounded-full cursor-pointer transition-colors ${
+                      scenario === erpScenario
+                        ? 'bg-[#FF00FF] text-white'
+                        : 'bg-[#f2f2f2] text-[#22222c] hover:bg-[#e5e5e5]'
+                    }`}
+                  >
+                    {scenario}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="relative group">
+            <button
+              type="button"
+              onClick={copyShareLink}
+              className="bg-[#FF00FF] text-white w-[24px] h-[24px] rounded-full flex items-center justify-center cursor-pointer hover:opacity-80 transition-opacity"
+              aria-label="Copy share link"
+              aria-describedby="copy-share-link-tooltip"
+            >
+              {copyStatus === 'copied' ? <Check size={14} strokeWidth={3} /> : <Copy size={14} strokeWidth={3} />}
+            </button>
+            {/* Pink prototype tooltip, English-only like the pink toasts. Shown on hover and keyboard focus. */}
+            <div
+              id="copy-share-link-tooltip"
+              role="tooltip"
+              className="pointer-events-none absolute left-1/2 top-[calc(100%+8px)] z-[9999] -translate-x-1/2 whitespace-nowrap rounded-[6px] bg-[#FF00FF] text-white px-3 py-2 shadow-lg font-['Montserrat'] text-[12px] leading-[1.4] opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
+            >
+              <div className="absolute -top-[5px] left-1/2 -translate-x-1/2 w-[10px] h-[10px] bg-[#FF00FF] rotate-45" />
+              Prototype settings stored for receiver
+            </div>
+          </div>
+          {/* Inverse of the copy button (white circle, pink icon) so the two read as different actions. */}
+          <button
+            type="button"
+            onClick={openSettingsModal}
+            className="bg-white text-[#FF00FF] w-[24px] h-[24px] rounded-full flex items-center justify-center cursor-pointer hover:opacity-80 transition-opacity"
+            aria-label="Open prototype settings"
+            title="Prototype settings"
+          >
+            <Settings size={14} strokeWidth={2.5} />
+          </button>
+        </div>
+      )}
       <button 
         onClick={onClick}
         className="h-[48px] bg-[#22222c] rounded-[5px] flex items-center px-[13px] gap-[10px] min-w-[163px] cursor-pointer hover:opacity-80 transition-opacity" 
@@ -280,28 +425,28 @@ function CloseButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-function Text({ paymentTitle, light }: { paymentTitle?: string; light?: boolean }) {
+function Text({ paymentTitle }: { paymentTitle?: string }) {
   const { t } = useLanguage();
   return (
     <div className="box-border content-stretch flex gap-[8px] h-[48px] items-center px-[9px] py-[6px] relative rounded-[5px] shrink-0" data-name="Text">
-      <p className="font-['Montserrat',sans-serif] font-semibold leading-[1.2] relative shrink-0 text-[17px] text-nowrap whitespace-pre" style={{ color: light ? 'var(--color-foreground)' : '#fff' }}>{paymentTitle || t('priceCheckMode')}</p>
+      <p className="font-['Montserrat',sans-serif] font-semibold leading-[1.2] relative shrink-0 text-[17px] text-nowrap text-white whitespace-pre">{paymentTitle || t('priceCheckMode')}</p>
     </div>
   );
 }
 
-function CloseButtonAndText({ onClose, paymentTitle, light }: { onClose: () => void; paymentTitle?: string; light?: boolean }) {
+function CloseButtonAndText({ onClose, paymentTitle }: { onClose: () => void; paymentTitle?: string }) {
   return (
     <div className="absolute content-stretch flex items-start left-[12px] top-[10px]" data-name="Close button and Text">
       <CloseButton onClick={onClose} />
-      <Text paymentTitle={paymentTitle} light={light} />
+      <Text paymentTitle={paymentTitle} />
     </div>
   );
 }
 
-function Frame({ onClose, paymentTitle, light }: { onClose: () => void; paymentTitle?: string; light?: boolean }) {
+function Frame({ onClose, paymentTitle }: { onClose: () => void; paymentTitle?: string }) {
   return (
-    <div className={`${light ? 'bg-white border-b border-[var(--color-border)]' : 'bg-[#282832]'} h-[68px] overflow-clip relative shadow-[2px_2px_4px_0px_rgba(126,126,126,0.06),3px_10px_15px_0px_rgba(126,126,126,0.06)] shrink-0 w-full`} data-name="Frame">
-      <CloseButtonAndText onClose={onClose} paymentTitle={paymentTitle} light={light} />
+    <div className="bg-[#282832] h-[68px] overflow-clip relative shadow-[2px_2px_4px_0px_rgba(126,126,126,0.06),3px_10px_15px_0px_rgba(126,126,126,0.06)] shrink-0 w-full" data-name="Frame">
+      <CloseButtonAndText onClose={onClose} paymentTitle={paymentTitle} />
     </div>
   );
 }
@@ -327,7 +472,7 @@ export default function Header1({ hideParking, onMenuClick, isMenuOpen, onProfil
       )}
       {isPaymentMode && (
         <div className="content-stretch flex flex-col gap-[10px] items-start relative shrink-0 w-full" data-name="Payment mode">
-          <Frame onClose={() => onPaymentClose?.()} paymentTitle={paymentTitle} light />
+          <Frame onClose={() => onPaymentClose?.()} paymentTitle={paymentTitle} />
         </div>
       )}
     </div>
