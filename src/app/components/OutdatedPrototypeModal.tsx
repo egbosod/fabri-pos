@@ -8,7 +8,7 @@ import { PROTOTYPE_PINK } from '../utils/prototypeDescriptions';
  * While it still holds the placeholder, the notice stays hidden so the live
  * site never links to a dead address.
  */
-export const NEW_PROTOTYPE_URL = 'https://ux-f8f4a0hrf3huetbd.westeurope-01.azurewebsites.net/wholesale/pos/fabri-proto-pos/';
+export const NEW_PROTOTYPE_URL = 'https://ux-f8f4a0hrf3huetbd.westeurope-01.azurewebsites.net/wholesale/pos/fabri-proto-pos/salg';
 
 /**
  * One-off notice for the public GitHub Pages copy. Shown on every fresh load,
