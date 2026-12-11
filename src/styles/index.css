@@ -14,3 +14,6 @@
    (--proto-bar-h is set by PrototypeBar, 0 when the bar is hidden). Unlayered so it beats Tailwind utilities. */
 :root { --proto-bar-h: 0px; }
 .fixed.inset-0, .fixed.inset-y-0 { top: var(--proto-bar-h); }
+/* The page itself never scrolls while the prototype bar is shown, so content cannot slide under the bar.
+   Scrolling stays inside the app's own panels. */
+:root[data-proto-bar], :root[data-proto-bar] body { overflow: hidden; height: 100%; }

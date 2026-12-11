@@ -100,9 +100,9 @@ export function JiraFeedbackButton() {
         <div
           id="jira-feedback-tooltip"
           role="tooltip"
-          className="pointer-events-none absolute left-1/2 top-[calc(100%+8px)] z-[9999] -translate-x-1/2 whitespace-nowrap rounded-[6px] bg-[#FF00FF] text-white px-3 py-2 shadow-lg font-['Montserrat'] text-[12px] leading-[1.4] opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
+          className="pointer-events-none absolute right-0 top-[calc(100%+8px)] z-[9999] whitespace-nowrap rounded-[6px] bg-[#FF00FF] text-white px-3 py-2 shadow-lg font-['Montserrat'] text-[12px] leading-[1.4] opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
         >
-          <div className="absolute -top-[5px] left-1/2 -translate-x-1/2 w-[10px] h-[10px] bg-[#FF00FF] rotate-45" />
+          <div className="absolute -top-[5px] right-[7px] w-[10px] h-[10px] bg-[#FF00FF] rotate-45" />
           Comment on Jira tickets with a screenshot
         </div>
       </div>

@@ -45,7 +45,11 @@ export function PrototypeBar() {
   useEffect(() => {
     if (!showFlowIndicator) return;
     document.documentElement.style.setProperty('--proto-bar-h', `${PROTOTYPE_BAR_HEIGHT}px`);
-    return () => { document.documentElement.style.setProperty('--proto-bar-h', '0px'); };
+    document.documentElement.setAttribute('data-proto-bar', '');
+    return () => {
+      document.documentElement.style.setProperty('--proto-bar-h', '0px');
+      document.documentElement.removeAttribute('data-proto-bar');
+    };
   }, [showFlowIndicator]);
 
   if (!showFlowIndicator) return null;
@@ -189,9 +193,9 @@ export function PrototypeBar() {
           <div
             id="copy-share-link-tooltip"
             role="tooltip"
-            className="pointer-events-none absolute left-1/2 top-[calc(100%+8px)] z-[9999] -translate-x-1/2 whitespace-nowrap rounded-[6px] bg-[#FF00FF] text-white px-3 py-2 shadow-lg font-['Montserrat'] text-[12px] leading-[1.4] opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
+            className="pointer-events-none absolute right-0 top-[calc(100%+8px)] z-[9999] whitespace-nowrap rounded-[6px] bg-[#FF00FF] text-white px-3 py-2 shadow-lg font-['Montserrat'] text-[12px] leading-[1.4] opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
           >
-            <div className="absolute -top-[5px] left-1/2 -translate-x-1/2 w-[10px] h-[10px] bg-[#FF00FF] rotate-45" />
+            <div className="absolute -top-[5px] right-[7px] w-[10px] h-[10px] bg-[#FF00FF] rotate-45" />
             Prototype settings stored for receiver
           </div>
         </div>
