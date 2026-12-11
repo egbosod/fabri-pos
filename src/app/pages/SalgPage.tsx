@@ -707,7 +707,7 @@ export default function SalgPage() {
   const navigate = useNavigate();
   const { openModal, activeModal } = useModalParams();
   const { t } = useLanguage();
-  const { erpScenario, hovedordrePlacement, switchUserFlow, parkingConcept, paymentCase, salePayments } = useSettings();
+  const { erpScenario, hovedordrePlacement, switchUserFlow, parkingConcept, paymentCase, salePayments, unfinishedPaymentVersion } = useSettings();
   const {
     selectedCustomer,
     customerReference,
@@ -807,6 +807,10 @@ export default function SalgPage() {
   const canPayNow = (paymentCase !== 'Default' ? localHasItems : canPay) && !vipCard;
   /* Partial payment scope: the order window shows an Unfinished payment card (cash paid, card open).
      Amounts are derived from the order total for now, not from stored payments. */
+  // Version 2: failed card line in red, cash line green without the check icon.
+  const unfinishedV2 = unfinishedPaymentVersion === '2';
+  const unfinishedV3 = unfinishedPaymentVersion === '3';
+  const failedTextStyle = { color: (unfinishedV2 || unfinishedV3) ? 'var(--color-destructive)' : 'var(--foreground)' };
   const partialScope = paymentCase === 'Partial payment' && localHasItems;
   // Once payments exist on the sale (from the payment page), the panel shows those instead of the estimate.
   const livePayments = salePayments.filter(p => !p.reversed);
@@ -822,21 +826,36 @@ export default function SalgPage() {
   const paidRowsData = partialScope
     ? (hasLivePayments ? paidSuccess.map(p => ({ id: p.id, label: p.methodLabel, amount: p.amount })) : [{ id: 'estimate-cash', label: t('cash'), amount: partialCash }])
     : [];
+  // Versions 2 and 3: no box; the failed card attempt becomes a red row in the summary.
+  const failedRowsData = partialScope && (unfinishedV2 || unfinishedV3)
+    ? (hasLivePayments
+        ? livePayments.filter(p => (p.status ?? 'success') !== 'success').map(p => ({ id: p.id, amount: p.amount }))
+        : [{ id: 'estimate-card-failed', amount: partialOpen }])
+    : [];
   const paidForToPay = paidRowsData.reduce((sum, r) => sum + r.amount, 0);
   const summaryTotal = partialScope ? Math.max(0, partialTotal - paidForToPay) : localPaymentTotals.total;
   // Payments in place: a sticky orange toast the cashier must close.
   const lockToastShown = useRef(false);
   useEffect(() => {
     // Only on the order window: while the payment page is open it has its own toasts.
-    if (partialScope && hasLivePayments && activeModal !== 'payment') {
+    if (partialScope && (hasLivePayments || unfinishedV3) && activeModal !== 'payment') {
       if (!lockToastShown.current) {
         lockToastShown.current = true;
-        posToast.warning(t('lockedWhileUnfinished'), Infinity);
+        if (unfinishedV3) {
+          // Version 3: the notice is the toast, with what is paid and what remains.
+          const amt = (n: number) => `${n.toLocaleString('no-NO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+          posToast.warningTitled(
+            t('paymentNotFinished'),
+            t('paidRemainingText').replace('{paid}', amt(paidForToPay)).replace('{remaining}', amt(summaryTotal)),
+          );
+        } else {
+          posToast.warning(t('lockedWhileUnfinished'), Infinity);
+        }
       }
     } else {
       lockToastShown.current = false;
     }
-  }, [partialScope, hasLivePayments, activeModal, t]);
+  }, [partialScope, hasLivePayments, unfinishedV3, activeModal, t]);
   const fmtAmount = (n: number) => `${n.toLocaleString('no-NO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   /* Over the card's credit limit is treated as a blocked card for status
      display (badge/banner), same as a true Aspect4-blocked card. */
@@ -988,7 +1007,7 @@ export default function SalgPage() {
         )}
 
         {/* Unfinished payment: warning style from the design system (orange border, orange title, no close). */}
-        {partialScope && (
+        {partialScope && !unfinishedV2 && !unfinishedV3 && (
           <div
             className="w-full flex flex-col gap-[8px] rounded-[var(--radius)] p-[15px] shrink-0"
             data-name="Unfinished payment"
@@ -997,13 +1016,13 @@ export default function SalgPage() {
             <p className="font-semibold" style={{ color: 'var(--Orange-Orange-60, #E66F04)' }}>{t('unfinishedPayment')}</p>
             {hasLivePayments ? livePayments.filter(p => (p.status ?? 'success') !== 'success').map(pay => (
               <div key={pay.id} className="flex justify-between gap-[12px]">
-                <span className="text-foreground">{t('cardPaymentFailed')}</span>
-                <span className="text-foreground whitespace-nowrap">{fmtAmount(pay.amount)}</span>
+                <span style={failedTextStyle}>{t('cardPaymentFailed')}</span>
+                <span className="whitespace-nowrap" style={failedTextStyle}>{fmtAmount(pay.amount)}</span>
               </div>
             )) : (
               <div className="flex justify-between gap-[12px]">
-                <span className="text-foreground">{t('cardPaymentFailed')}</span>
-                <span className="text-foreground whitespace-nowrap">{fmtAmount(partialOpen)}</span>
+                <span style={failedTextStyle}>{t('cardPaymentFailed')}</span>
+                <span className="whitespace-nowrap" style={failedTextStyle}>{fmtAmount(partialOpen)}</span>
               </div>
             )}
           </div>
@@ -1017,14 +1036,25 @@ export default function SalgPage() {
           total={summaryTotal}
           itemCount={localPaymentTotals.itemCount}
           returnAmount={localPaymentTotals.returnAmount || 0}
-          paidRows={paidRowsData.length > 0 ? paidRowsData.map(r => (
+          paidAbove={unfinishedV3 && paidForToPay > 0 ? (
+            <div className="content-stretch flex items-center justify-between relative shrink-0 w-full">
+              <p className="font-normal leading-[1.75] relative shrink-0 text-[#090914] text-[14px]">{t('paid')}</p>
+              <p className="font-normal leading-[1.75] relative shrink-0 text-[#090914] text-[14px] whitespace-nowrap">{fmtAmount(paidForToPay)}</p>
+            </div>
+          ) : undefined}
+          paidRows={((!unfinishedV3 && paidRowsData.length > 0) || failedRowsData.length > 0) ? <>{(unfinishedV3 ? [] : paidRowsData).map(r => (
             <div key={r.id} className="content-stretch flex items-center justify-between relative shrink-0 w-full">
-              <p className="font-normal leading-[1.75] relative shrink-0 text-[#090914] text-[14px]">{r.label}</p>
-              <p className="font-normal leading-[1.75] relative shrink-0 text-[#090914] text-[14px] whitespace-nowrap">
-                {fmtAmount(r.amount)} <span style={{ color: 'var(--color-success, #3d9a50)' }}>✓</span>
+              <p className="font-normal leading-[1.75] relative shrink-0 text-[#090914] text-[14px]" style={unfinishedV2 ? { color: 'var(--color-success, #3d9a50)' } : undefined}>{r.label}</p>
+              <p className="font-normal leading-[1.75] relative shrink-0 text-[#090914] text-[14px] whitespace-nowrap" style={unfinishedV2 ? { color: 'var(--color-success, #3d9a50)' } : undefined}>
+                {fmtAmount(r.amount)}{!unfinishedV2 && <> <span style={{ color: 'var(--color-success, #3d9a50)' }}>✓</span></>}
               </p>
             </div>
-          )) : undefined}
+          ))}{failedRowsData.map(r => (
+            <div key={r.id} className="content-stretch flex items-center justify-between relative shrink-0 w-full">
+              <p className="font-normal leading-[1.75] relative shrink-0 text-[14px]" style={failedTextStyle}>{t('cardPaymentFailed')}</p>
+              <p className="font-normal leading-[1.75] relative shrink-0 text-[14px] whitespace-nowrap" style={failedTextStyle}>{fmtAmount(r.amount)}</p>
+            </div>
+          ))}</> : undefined}
         />
 
         <div className="content-stretch flex flex-col gap-[10px] items-start justify-end relative shrink-0 w-full" data-name="Buttons">

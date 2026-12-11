@@ -13,10 +13,11 @@ import {
   type OrderTypeDisplay,
   type ErpScenario,
   type PaymentCase,
+  type UnfinishedPaymentVersion,
 } from '../utils/settingsUrl';
 
 // Re-exported for existing consumers that import these types from SettingsContext.
-export type { SwitchUserFlow, HovedordrePlacement, CustomerSearchConcept, PriceCheckLockConcept, ParkingConcept, FetchOrdersLayout, OrderTypeDisplay, ErpScenario, PaymentCase };
+export type { SwitchUserFlow, HovedordrePlacement, CustomerSearchConcept, PriceCheckLockConcept, ParkingConcept, FetchOrdersLayout, OrderTypeDisplay, ErpScenario, PaymentCase, UnfinishedPaymentVersion };
 export { DEFAULT_SETTINGS };
 
 export interface SettingsContextType {
@@ -26,6 +27,8 @@ export interface SettingsContextType {
   setErpScenario: (scenario: ErpScenario) => void;
   paymentCase: PaymentCase;
   setPaymentCase: (c: PaymentCase) => void;
+  unfinishedPaymentVersion: UnfinishedPaymentVersion;
+  setUnfinishedPaymentVersion: (v: UnfinishedPaymentVersion) => void;
   salePayments: PaymentEntry[];
   setSalePayments: React.Dispatch<React.SetStateAction<PaymentEntry[]>>;
   hovedordrePlacement: HovedordrePlacement;
@@ -84,6 +87,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   );
   const [erpScenario, setErpScenario] = useState<ErpScenario>(
     urlSettings.erpScenario ?? DEFAULT_SETTINGS.erpScenario,
+  );
+  const [unfinishedPaymentVersion, setUnfinishedPaymentVersion] = useState<UnfinishedPaymentVersion>(
+    urlSettings.unfinishedPaymentVersion ?? DEFAULT_SETTINGS.unfinishedPaymentVersion,
   );
   const [salePayments, setSalePayments] = useState<PaymentEntry[]>([]);
   const [paymentCase, setPaymentCase] = useState<PaymentCase>(
@@ -192,6 +198,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     setSwitchUserFlow(DEFAULT_SETTINGS.switchUserFlow);
     setErpScenario(DEFAULT_SETTINGS.erpScenario);
     setPaymentCase(DEFAULT_SETTINGS.paymentCase);
+    setUnfinishedPaymentVersion(DEFAULT_SETTINGS.unfinishedPaymentVersion);
     setSalePayments([]);
     setHovedordrePlacement(DEFAULT_SETTINGS.hovedordrePlacement);
     setCustomerSearchConcept(DEFAULT_SETTINGS.customerSearchConcept);
@@ -244,6 +251,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         setErpScenario,
         paymentCase,
         setPaymentCase,
+        unfinishedPaymentVersion,
+        setUnfinishedPaymentVersion,
         salePayments,
         setSalePayments,
         hovedordrePlacement,

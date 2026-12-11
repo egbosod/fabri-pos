@@ -212,6 +212,8 @@ const no: Translations = {
   amountForWithdrawal: 'Beløp for uttak',
   startPayment: 'Start betaling',
   paymentOngoing: 'Betaling pågår',
+  paymentNotFinished: 'Betalingen er ikke fullført',
+  paidRemainingText: 'Betalt {paid}, gjenstår {remaining}',
   cardPaymentFailed: 'Kortbetaling feilet',
   unfinishedPayment: 'Ubetalt betaling',
   lockedWhileUnfinished: 'Betaling pågår. Reverser vellykket betaling for å endre ordren',

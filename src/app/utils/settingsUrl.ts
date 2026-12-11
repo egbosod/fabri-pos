@@ -42,6 +42,10 @@ export type FetchOrdersLayout = 'modal' | 'fullscreen';
 //   off = not shown   column = own "Ordretype" column between customer and total
 //   prefix = in front of the order number, e.g. "O # 520591"
 export type OrderTypeDisplay = 'off' | 'column' | 'prefix';
+// Unfinished payment card in the order window (partial payment). 1 = orange box, black text, cash with check.
+//   2 = no box, failed card line in red in the summary, cash line in green without check.
+//   3 = no box, failed card row in red in the summary, "Paid" above the total with a divider, orange toast on entry.
+export type UnfinishedPaymentVersion = '1' | '2' | '3';
 export type ErpScenario = 'Nexstep' | 'Trygg2000' | 'Aspect4' | 'Aspect4 DK' | 'AX' | 'IFS';
 export const ERP_SCENARIOS: ErpScenario[] = ['Nexstep', 'Trygg2000', 'Aspect4', 'Aspect4 DK', 'AX', 'IFS'];
 // Payment scenario cases (prototype control in the header). IDs follow PaymentFlowScenarios.md; append more as they are built.
@@ -72,6 +76,7 @@ export interface SharedSettings {
   switchUserFlow: SwitchUserFlow;
   erpScenario: ErpScenario;
   paymentCase: PaymentCase;
+  unfinishedPaymentVersion: UnfinishedPaymentVersion;
   hovedordrePlacement: HovedordrePlacement;
   customerSearchConcept: CustomerSearchConcept;
   priceCheckLockConcept: PriceCheckLockConcept;
@@ -97,6 +102,7 @@ export const DEFAULT_SETTINGS: SharedSettings = {
   switchUserFlow: 'C',
   erpScenario: 'Aspect4 DK',
   paymentCase: 'Default',
+  unfinishedPaymentVersion: '3',
   hovedordrePlacement: 'B',
   customerSearchConcept: 'A',
   priceCheckLockConcept: 'A',
@@ -163,6 +169,12 @@ const SHARED_SETTINGS: AnySettingSpec[] = [
     key: 'paymentCase',
     param: 'paymentcase',
     parse: makeEnumParser<PaymentCase>(PAYMENT_CASES),
+    serialize: v => v,
+  },
+  {
+    key: 'unfinishedPaymentVersion',
+    param: 'unfinished',
+    parse: makeEnumParser<UnfinishedPaymentVersion>(['1', '2', '3']),
     serialize: v => v,
   },
   {

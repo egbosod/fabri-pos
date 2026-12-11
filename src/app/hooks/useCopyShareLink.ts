@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSettings } from '../contexts/SettingsContext';
 import { buildShareURL, type SharedSettings } from '../utils/settingsUrl';
+import { applyItemsToURL, getLiveSharedItems, getLiveSharedCustomer } from '../utils/sharedItems';
 import { prototypeToast } from '../utils/prototypeDescriptions';
 
 /**
@@ -13,6 +14,8 @@ export function useCopyShareLink() {
   const {
     switchUserFlow,
     erpScenario,
+    paymentCase,
+    unfinishedPaymentVersion,
     hovedordrePlacement,
     customerSearchConcept,
     priceCheckLockConcept,
@@ -53,6 +56,8 @@ export function useCopyShareLink() {
     const settings: SharedSettings = {
       switchUserFlow,
       erpScenario,
+      paymentCase,
+      unfinishedPaymentVersion,
       hovedordrePlacement,
       customerSearchConcept,
       priceCheckLockConcept,
@@ -73,7 +78,7 @@ export function useCopyShareLink() {
       showForgotPassword,
     };
 
-    return buildShareURL(settings);
+    return applyItemsToURL(buildShareURL(settings), getLiveSharedItems(), getLiveSharedCustomer());
   };
 
   const copyShareLink = () => {

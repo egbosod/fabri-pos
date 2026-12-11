@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useState, useCallback, useRef } from 'react';
+import React, { createContext, useContext, useState, useCallback, useRef, useEffect } from 'react';
+import { readItemsFromURL, setLiveSharedItems, readCustomerFromURL, setLiveSharedCustomer } from '../utils/sharedItems';
 import { getLoginToken } from '../utils/loginToken';
 import type {
   Customer,
@@ -145,7 +146,9 @@ function seedColleagueSales(): ParkedSale[] {
 
 export function POSProvider({ children }: { children: React.ReactNode }) {
   /* ── Cart ───────────────────────────────────────────────────────────────── */
-  const [addedItems, setAddedItems] = useState<CartItem[]>([]);
+  const [addedItems, setAddedItems] = useState<CartItem[]>(() => readItemsFromURL());
+  // Mirror for share links (built outside this provider).
+  useEffect(() => { setLiveSharedItems(addedItems); }, [addedItems]);
 
   const handleAddToSale = useCallback((item: CartItem) => {
     setAddedItems((prev) => [...prev, item]);
@@ -295,10 +298,16 @@ export function POSProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   /* ── Customer / Project ─────────────────────────────────────────────────── */
-  const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
-  const [selectedProject, setSelectedProject] = useState<Project | null>(null);
+  // A shared link can carry the customer (with project and reference), read once at start.
+  const [sharedStart] = useState(() => readCustomerFromURL());
+  const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(sharedStart?.customer ?? null);
+  const [selectedProject, setSelectedProject] = useState<Project | null>(sharedStart?.project ?? null);
 
-  const [customerReference, setCustomerReference] = useState('');
+  const [customerReference, setCustomerReference] = useState(sharedStart?.reference ?? '');
+  // Mirror for share links (built outside this provider).
+  useEffect(() => {
+    setLiveSharedCustomer(selectedCustomer ? { customer: selectedCustomer, project: selectedProject, reference: customerReference } : null);
+  }, [selectedCustomer, selectedProject, customerReference]);
 
   const handleCustomerConfirm = useCallback((customer: Customer | null, project?: Project, reference?: string) => {
     setSelectedCustomer(customer);

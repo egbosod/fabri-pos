@@ -94,6 +94,8 @@ export const posToast = {
   info: (message: string, duration?: number) => show('info', message, duration),
   /** Blue toast with a coloured title above a bold message (e.g. a rejected payment). */
   infoTitled: (title: string, message: string, duration = 4000) => show('info', message, duration, title),
+  /** Sticky orange warning with a title; stays until the cashier closes it. */
+  warningTitled: (title: string, message: string) => show('warning', message, Infinity, title),
   /** Sticky red error with a title; stays until the cashier closes it. */
   errorTitled: (title: string, message: string) => show('error', message, Infinity, title),
 };

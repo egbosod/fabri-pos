@@ -211,6 +211,8 @@ const en: Translations = {
   amountForWithdrawal: 'Amount for withdrawal',
   startPayment: 'Start payment',
   paymentOngoing: 'Payment ongoing',
+  paymentNotFinished: 'Payment not finished',
+  paidRemainingText: 'Paid {paid}, remaining {remaining}',
   cardPaymentFailed: 'Card payment failed',
   unfinishedPayment: 'Unfinished payment',
   lockedWhileUnfinished: 'Payment in process. Reverse successful payment to change order',

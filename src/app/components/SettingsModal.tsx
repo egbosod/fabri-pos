@@ -83,6 +83,10 @@ const STRINGS: Record<PanelLang, Record<string, string>> = {
     developerHeading: 'Utvikler',
     fetchOrdersHeading: 'Hent ordre',
     fetchOrdersFullscreen: 'Hent ordre i fullskjerm',
+    unfinishedHeading: 'Ufullført betaling',
+    unfinishedV1: '1: Oransje boks, svart tekst, kontant med hake.',
+    unfinishedV3: '3: Ingen boks. Mislykket kortbetaling som rød rad i oppsummeringen. «Betalt» over totalen med skillelinje, og en oransje toast: Betaling ikke fullført.',
+    unfinishedV2: '2: Ingen boks. Mislykket kortbetaling som rød rad i oppsummeringen, kontant i grønn tekst uten hake.',
     orderTypeOffLabel: 'Av',
     orderTypeHeading: 'Ordretype',
     orderTypeOff: 'Av: ordretype vises ikke.',
@@ -187,6 +191,10 @@ const STRINGS: Record<PanelLang, Record<string, string>> = {
     developerHeading: 'Developer',
     fetchOrdersHeading: 'Pickup order',
     fetchOrdersFullscreen: 'Pickup order full screen',
+    unfinishedHeading: 'Unfinished payment',
+    unfinishedV1: '1: Orange box, black text, cash with a check icon.',
+    unfinishedV3: '3: No box. Failed card payment as a red row in the summary. "Paid" above the total with a divider, plus an orange toast: Payment not finished.',
+    unfinishedV2: '2: No box. Failed card payment as a red row in the summary, cash in green text without a check icon.',
     orderTypeOffLabel: 'Off',
     orderTypeHeading: 'Order type',
     orderTypeOff: 'Off: order type is not shown.',
@@ -305,6 +313,8 @@ export function SettingsModal() {
     setFetchOrdersLayout,
     orderTypeDisplay,
     setOrderTypeDisplay,
+    unfinishedPaymentVersion,
+    setUnfinishedPaymentVersion,
     brandSyncEnabled,
     setBrandSyncEnabled,
     brandSyncDark,
@@ -346,6 +356,7 @@ export function SettingsModal() {
     shortcuts: false,
     selectCustomer: true,
     fetchOrders: true,
+    unfinishedPayment: true,
     developer: false,
     wcag: false,
   });
@@ -1616,6 +1627,44 @@ export function SettingsModal() {
                         }}
                       >
                         {label}
+                      </button>
+                    ))}
+                  </div>
+                </RowCard>
+              </div>
+            )}
+          </div>
+
+          {/* ─ Unfinished payment (partial payment case) ─ */}
+          <div style={sectionCardStyle}>
+            <SectionHeader sectionKey="unfinishedPayment">{s.unfinishedHeading}</SectionHeader>
+            {expandedSections.unfinishedPayment && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
+                <RowCard>
+                  <p style={{ fontFamily: "'Montserrat', sans-serif", fontSize: 'var(--text-sm)', color: 'var(--muted-foreground)', margin: 0, lineHeight: 1.4 }}>
+                    {{ '1': s.unfinishedV1, '2': s.unfinishedV2, '3': s.unfinishedV3 }[unfinishedPaymentVersion]}
+                  </p>
+                  <div style={{ display: 'flex', alignItems: 'center', background: 'var(--secondary)', borderRadius: 999, padding: 4, width: 200, flexShrink: 0 }}>
+                    {(['1', '2', '3'] as const).map(value => (
+                      <button
+                        key={value}
+                        onClick={() => setUnfinishedPaymentVersion(value)}
+                        style={{
+                          flex: 1,
+                          padding: '4px 12px',
+                          fontSize: 'var(--text-sm)',
+                          fontWeight: 'var(--font-weight-semibold)',
+                          fontFamily: "'Montserrat', sans-serif",
+                          borderRadius: 999,
+                          border: 'none',
+                          cursor: 'pointer',
+                          background: unfinishedPaymentVersion === value ? 'var(--card)' : 'transparent',
+                          color: unfinishedPaymentVersion === value ? 'var(--primary)' : 'var(--muted-foreground)',
+                          boxShadow: unfinishedPaymentVersion === value ? '0 1px 3px rgba(255,0,255,0.3)' : 'none',
+                          transition: 'all 0.15s ease-in-out',
+                        }}
+                      >
+                        {value}
                       </button>
                     ))}
                   </div>

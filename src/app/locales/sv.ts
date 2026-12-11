@@ -205,6 +205,8 @@ const sv: Translations = {
   amountForWithdrawal: 'Belopp för uttag',
   startPayment: 'Starta betalning',
   paymentOngoing: 'Betalning pågår',
+  paymentNotFinished: 'Betalningen är inte slutförd',
+  paidRemainingText: 'Betalat {paid}, återstår {remaining}',
   cardPaymentFailed: 'Kortbetalning misslyckades',
   unfinishedPayment: 'Ofullständig betalning',
   lockedWhileUnfinished: 'Betalning pågår. Återför genomförd betalning för att ändra ordern',
